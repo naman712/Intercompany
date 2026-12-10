@@ -198,10 +198,19 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
     : cls.category === 'SUGGESTED' ? <Badge color="amber">Suggested match</Badge>
     : <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge>;
   const missingIn = cls.gap === 'ONLY_A' ? b : a;
-  const fixes: { kind: JeKind; label: string }[] = cls.category !== 'UNMATCHED' ? []
-    : cls.gap === 'ONLY_A' || cls.gap === 'ONLY_B' ? [{ kind: 'MISSING', label: `Create entry in ${companyLabel(missingIn)}` }]
-    : cls.gap === 'AMOUNT' ? [{ kind: 'DIFFERENCE', label: 'Post difference entry' }, { kind: 'REVERSAL', label: 'Reverse and re-post' }]
-    : [{ kind: 'REVERSAL', label: 'Reverse and re-post' }];
+  const fixes: { kind: JeKind; label: string; company: string }[] = cls.category !== 'UNMATCHED' ? []
+    : cls.gap === 'ONLY_A' || cls.gap === 'ONLY_B' ? [{ kind: 'MISSING', label: `Create entry in ${companyLabel(missingIn)}`, company: missingIn }]
+    : cls.gap === 'AMOUNT' ? [{ kind: 'DIFFERENCE', label: 'Post difference entry', company: '' }, { kind: 'REVERSAL', label: 'Reverse and re-post', company: '' }]
+    : [{ kind: 'REVERSAL', label: 'Reverse and re-post', company: '' }];
+  // Each company posts only in its own books: the buttons offer only the fixes the logged-in specialist can post.
+  const own = user.role === 'SPECIALIST' && (user.companyCode === a || user.companyCode === b) ? user.companyCode! : null;
+  const ownHasDocs = !!own && recs.some((r: any) => r.companyCode === own);
+  const myFixes: { kind: JeKind; label: string }[] = !own ? [] : fixes.flatMap((f) => {
+    if (f.kind === 'MISSING') return f.company === own ? [f]
+      : [{ kind: 'REVERSAL' as JeKind, label: `Reverse entry in ${companyLabel(own)}` }];
+    return ownHasDocs ? [{ ...f, label: `${f.label} in ${companyLabel(own)}` }] : [];
+  });
+  const otherFixer = fixes.length && !myFixes.some((f) => f.kind === fixes[0].kind) ? (fixes[0].company || (own === a ? b : a)) : null;
   const recordIds = g.items.map((it: any) => it.recordId);
   const agreed = verdictState(threadsFor(threads, recordIds).flatMap((t) => t.messages), a, b).agreed;
   const agreedKind: JeKind | null = agreed ? ({ CREATE: 'MISSING', REVERSE: 'REVERSAL', DIFFERENCE: 'DIFFERENCE' } as Record<string, JeKind>)[agreed.action] ?? null : null;
@@ -219,7 +228,7 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
       </>) : fix ? (<>
         <DialogTitle onClose={close} subtitle={`${reason} · ${companyLabel(a)} ↔ ${companyLabel(b)}`}>{KIND_TITLE[fix]}</DialogTitle>
         <DialogContent dividers>
-          <JournalForm kind={fix} preferCompany={agreedKind === fix ? agreed?.company ?? undefined : undefined} g={g} records={records} a={a} b={b} user={user} asOf={asOf} reasonLabel={reason} onBack={() => setFix(null)} onPosted={(m) => { close(); onPosted(m); }} />
+          <JournalForm kind={fix} preferCompany={own ?? undefined} g={g} records={records} a={a} b={b} user={user} asOf={asOf} reasonLabel={reason} onBack={() => setFix(null)} onPosted={(m) => { close(); onPosted(m); }} />
         </DialogContent>
       </>) : (<>
         <DialogTitle onClose={close} subtitle={`${STREAM_LABEL[g.stream] ?? g.stream} · ${companyLabel(a)} ↔ ${companyLabel(b)}`}>
@@ -286,8 +295,13 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
                 </Button>
               )}
               {cls.category === 'SUGGESTED' && <Button size="sm" disabled={actions.busy} onClick={actions.onAccept}>Accept match</Button>}
-              {fixes.map((f, i) => (
-                <Button key={f.kind} size="sm" variant={(agreedKind ? f.kind === agreedKind : i === fixes.length - 1) ? 'primary' : 'secondary'} disabled={actions.busy} onClick={() => setFix(f.kind)}>{f.label}{agreedKind === f.kind ? ' (agreed)' : ''}</Button>
+              {otherFixer && own && (
+                <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center', mr: 1 }}>
+                  {companyLabel(otherFixer)} posts the suggested fix. Agree it in the discussion.
+                </Typography>
+              )}
+              {myFixes.map((f, i) => (
+                <Button key={f.kind} size="sm" variant={(agreedKind ? f.kind === agreedKind && agreed?.company === own : i === myFixes.length - 1 && !otherFixer) ? 'primary' : 'secondary'} disabled={actions.busy} onClick={() => setFix(f.kind)}>{f.label}{agreedKind === f.kind && agreed?.company === own ? ' (agreed)' : ''}</Button>
               )).reverse()}
             </Stack>
           </DialogActions>
