@@ -1,0 +1,346 @@
+// IC Reco – SQLite for the demo; the schema uses only portable types so it also runs on PostgreSQL
+// (switch provider and DATABASE_URL). JSON payloads are stored as text.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Company {
+  code         String  @id
+  name         String
+  country      String
+  currency     String
+  fyVariant    String  // CALENDAR | APR_MAR | JUL_JUN
+  tpCode       String
+  icCustomerNo String
+  icVendorNo   String
+  patterns     String  // JSON {invoice, creditNote, recharge}
+  lookalikes   String  @default("[]") // JSON [{vendorNo, name}]
+  sortOrder    Int     @default(0)
+}
+
+model User {
+  id             String    @id @default(cuid())
+  name           String
+  email          String    @unique
+  passwordHash   String
+  role           String    // CONTROLLER | SPECIALIST | VIEWER
+  companyCode    String?   // null = group
+  active         Boolean   @default(true)
+  failedAttempts Int       @default(0)
+  lockedUntil    DateTime?
+  mustChangePw   Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+}
+
+model UploadResponsibility {
+  companyCode      String  @id
+  primaryUserId    String?
+  backupUserId     String?
+  exceptionOwnerId String?
+}
+
+model CoaMapping {
+  account     String @id
+  description String
+  category    String
+}
+
+model CounterPair {
+  id          Int    @id @default(autoincrement())
+  receivable  String
+  payable     String
+  description String
+}
+
+model ErpConnection {
+  companyCode String    @id
+  systemType  String
+  baseUrl     String
+  client      String?
+  authType    String    // BASIC | OAUTH2 | API_KEY
+  username    String?
+  secretEnc   String?
+  datasets    String    // JSON ["SALES",...]
+  schedule    String?
+  lastPullAt  DateTime?
+  lastStatus  String?
+}
+
+model Setting {
+  key   String @id
+  value String // JSON
+}
+
+model HeaderMapping {
+  id          Int      @id @default(autoincrement())
+  companyCode String
+  signature   String
+  dataType    String
+  mapping     String   // JSON {sourceHeader: canonicalField}
+  createdAt   DateTime @default(now())
+  @@unique([companyCode, signature])
+}
+
+model StoredFile {
+  id        String   @id @default(cuid())
+  fileName  String
+  path      String
+  size      Int
+  createdAt DateTime @default(now())
+}
+
+model IngestBatch {
+  id                 String   @id @default(cuid())
+  companyCode        String
+  dataType           String
+  source             String   // UPLOAD | API
+  fileName           String
+  sheetName          String?
+  fileId             String?
+  userId             String?
+  userName           String?
+  detectedConfidence Float
+  rowsTotal          Int      @default(0)
+  rowsNew            Int      @default(0)
+  rowsUpdated        Int      @default(0)
+  rowsUnchanged      Int      @default(0)
+  warnings           Int      @default(0)
+  status             String   // LOADED | FAILED | DELETED
+  message            String?
+  createdAt          DateTime @default(now())
+  @@index([companyCode, dataType])
+}
+
+model IcRecord {
+  id             String   @id // natural key: cc-type-doc-line
+  batchId        String?
+  companyCode    String
+  dataType       String
+  docNo          String
+  lineItem       Int
+  fiscalYear     Int?
+  docType        String?
+  postingKey     String?
+  postingDate    String?
+  docDate        String?
+  dueDate        String?
+  partnerCode    String?
+  customerNo     String?
+  vendorNo       String?
+  vendorName     String?
+  glAccount      String?
+  reference      String?
+  assignment     String?
+  itemText       String?
+  headerText     String?
+  poNumber       String?
+  invoiceNoLegal String?
+  refInvoiceNo   String?
+  docCurrency    String
+  amountDc       Float
+  localCurrency  String?
+  amountLc       Float?
+  amountGc       Float?
+  clearingDoc    String?
+  clearingDate   String?
+  status         String?
+  offsetAccounts String?
+  paymentBlock   String?
+  hash           String
+  raw            String
+  updatedAt      DateTime @updatedAt
+  @@index([companyCode, dataType])
+}
+
+model DerivedKey {
+  id       Int    @id @default(autoincrement())
+  recordId String
+  source   String
+  keyType  String
+  value    String
+  @@index([value])
+  @@index([recordId])
+}
+
+model FxRate {
+  date        String
+  currency    String
+  unitsPerUsd Float
+  @@id([date, currency])
+}
+
+model RecoRun {
+  id          String    @id @default(cuid())
+  asOfDate    String
+  startedBy   String
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  status      String    // RUNNING | DONE | FAILED
+  trigger     String    // MANUAL | AUTO
+  parameters  String
+  stats       String    @default("{}")
+  statements  String    @default("[]")
+  cash        String    @default("[]")
+  loans       String    @default("[]")
+  recharges   String    @default("[]")
+  openItems   String    @default("[]")
+  pnl         String    @default("[]")
+  sellerCls   String    @default("[]")
+  accuracy    String?
+  durationMs  Int?
+}
+
+model MatchGroup {
+  id           String      @id
+  runId        String
+  companyA     String
+  companyB     String
+  stream       String
+  ruleId       String
+  confidence   Int
+  cardinality  String
+  status       String
+  currency     String
+  differenceDc Float
+  differenceGc Float
+  reasonCode   String
+  note         String?
+  createdBy    String?
+  items        MatchItem[]
+  @@index([runId, companyA, companyB])
+}
+
+model MatchItem {
+  id                Int        @id @default(autoincrement())
+  matchGroupId      String
+  group             MatchGroup @relation(fields: [matchGroupId], references: [id], onDelete: Cascade)
+  recordId          String
+  side              String
+  allocatedAmountDc Float
+  @@index([recordId])
+}
+
+/// Manual matches survive re-runs: stored separately and fed back into the engine
+model ManualMatch {
+  id         String   @id @default(cuid())
+  companyA   String
+  companyB   String
+  stream     String
+  recordIds  String   // JSON [{recordId, side}]
+  reasonCode String
+  note       String?
+  createdBy  String
+  createdAt  DateTime @default(now())
+}
+
+model Exception {
+  id             String    @id
+  runId          String
+  companyA       String
+  companyB       String
+  stream         String
+  recordIds      String
+  groupId        String?
+  reasonCode     String
+  amountGc       Float
+  amountDc       Float
+  currency       String
+  ageDays        Int
+  ownerCompany   String
+  ownerUserId    String?
+  status         String    // OPEN | IN_PROGRESS | PROPOSED | RESOLVED | ACCEPTED
+  resolutionType String?
+  proposedEntry  String?
+  description    String
+  suggestedEntry String?
+  fingerprint    String
+  updatedAt      DateTime  @updatedAt
+  comments       ExceptionComment[]
+  @@index([runId])
+  @@index([fingerprint])
+}
+
+model ExceptionComment {
+  id          Int       @id @default(autoincrement())
+  exceptionId String
+  exception   Exception @relation(fields: [exceptionId], references: [id], onDelete: Cascade)
+  userName    String
+  text        String
+  createdAt   DateTime  @default(now())
+}
+
+model AuditLog {
+  id      Int      @id @default(autoincrement())
+  at      DateTime @default(now())
+  who     String
+  action  String
+  entity  String
+  before  String?
+  after   String?
+}
+
+// Journal entries posted from the reconciliation page to close a gap between two companies.
+model JournalEntry {
+  id              String   @id // JE-<company>-<seq>
+  kind            String   // MISSING | DIFFERENCE | REVERSAL
+  companyCode     String   // books the entry is posted in
+  companyA        String
+  companyB        String
+  stream          String
+  narration       String
+  postingDate     String
+  currency        String
+  amountDc        Float
+  lines           String   // JSON preview lines [{account, name, debit, credit, note}]
+  sourceRecordIds String   // JSON: the records the entry fixes
+  createdRecordIds String  // JSON: IcRecord ids written to the books
+  manualMatchId   String?
+  status          String   // POSTED | UNDONE
+  createdBy       String
+  createdByName   String
+  createdAt       DateTime @default(now())
+  undoneBy        String?
+  undoneAt        DateTime?
+  @@index([companyA, companyB])
+}
+
+// Conversation between the two companies about one item. Tied to the item's documents (not a run), so it survives re-runs and journal entries.
+model Discussion {
+  id        String              @id @default(cuid())
+  companyA  String
+  companyB  String
+  recordIds String              // JSON array of IcRecord ids this conversation is about
+  createdAt DateTime            @default(now())
+  updatedAt DateTime            @updatedAt
+  messages  DiscussionMessage[]
+  @@index([companyA, companyB])
+}
+
+model DiscussionMessage {
+  id           String     @id @default(cuid())
+  discussionId String
+  discussion   Discussion @relation(fields: [discussionId], references: [id], onDelete: Cascade)
+  kind         String     // MESSAGE | VERDICT | REMINDER | EVENT
+  authorId     String
+  authorName   String
+  authorRole   String
+  companyCode  String?
+  body         String
+  verdict      String?    // JSON {action, company} for VERDICT
+  toCompany    String?    // REMINDER addressee (null = both)
+  attachments  String     @default("[]") // JSON [{fileId, fileName, size}]
+  createdAt    DateTime   @default(now())
+  @@index([discussionId])
+}
+
+model DiscussionRead {
+  userId       String
+  discussionId String
+  readAt       DateTime
+  @@id([userId, discussionId])
+}
