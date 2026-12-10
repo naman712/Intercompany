@@ -36,10 +36,8 @@ Then open http://localhost:3000.
 `npm run setup` takes about 5 seconds. It does the following:
 1. Resets the SQLite database (`prisma/dev.db`).
 2. Seeds the master data, users and settings.
-3. Loads the seed files for **1000, 2000, 3000 and 5000**.
+3. Loads the seed files for all five companies (**1000, 2000, 3000, 4000 and 5000**).
 4. Runs a first reconciliation.
-
-**4000 UK is deliberately left empty** for the live upload demo. Until it is loaded, its matrix cells show "data not loaded".
 
 | Command | What it does |
 |---|---|
@@ -70,10 +68,10 @@ Because there is no sign-in, anyone who can reach the app can pick any profile. 
 
 ## Demo script (about 10 minutes)
 
-1. **Oliver uploads the UK file.**
+1. **Oliver re-uploads the UK file.** (All five companies are loaded by default.)
    - Switch profile to Oliver Brown → Data Inbox → drop `seed/4000_UK_…xlsx`.
    - All five sheets are detected (Sales, Purchases, AR, AP, GL), with company 4000 at 100% confidence.
-   - Load them: 768 new rows. A reconciliation run starts automatically.
+   - Load them: the rows already loaded are reported as *unchanged*. A reconciliation run starts automatically.
    - Dropping another company's file shows every sheet as blocked.
 2. **Rahul pulls from SAP.**
    - Switch to Rahul Sharma → Data Inbox → 2000 India → **Test connection**, then **Pull now**.

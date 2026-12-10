@@ -10,7 +10,6 @@ import { analyseFile, normaliseRows } from '../ingest';
 import { upsertRecords } from './records';
 
 export const SEED_DIR = path.join(process.cwd(), 'seed');
-export const NOT_SEEDED = '4000'; // left for the live upload demo
 export const mockSecret = (cc: string) => `mock-sap-${cc}-secret`;
 export const mockUser = (cc: string) => `IC_RECO_${cc}`;
 
@@ -72,11 +71,10 @@ export async function wipeTransactional() {
   await prisma.erpConnection.updateMany({ data: { lastPullAt: null, lastStatus: null } });
 }
 
-/** Load every company file except the demo one, through the same detect/normalise/upsert pipeline. */
+/** Load every company file, through the same detect/normalise/upsert pipeline. */
 export async function loadSeedFiles(log: (s: string) => void = () => {}) {
   const companies = DEFAULT_COMPANIES;
   for (const c of companies) {
-    if (c.code === NOT_SEEDED) continue;
     const f = companyFile(c.code);
     if (!f) continue;
     const buf = fs.readFileSync(path.join(SEED_DIR, f));

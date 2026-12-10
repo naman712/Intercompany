@@ -205,7 +205,7 @@ function Reset() {
   const [msg, setMsg] = useState('');
   return (
     <Card title="Reset demo">
-      <p className="mb-3 text-sm text-slate-600">Wipes all runs, batches, records, manual matches and exceptions, restores master data, users and settings, and reloads the seed files for 1000, 2000, 3000 and 5000. 4000 UK is left empty for the live upload demo.</p>
+      <p className="mb-3 text-sm text-slate-600">Wipes all runs, batches, records, manual matches and exceptions, restores master data, users and settings, and reloads the seed files for all five companies.</p>
       <Button variant="danger" disabled={busy} onClick={async () => {
         if (!confirm('Reset all demo data?')) return;
         setBusy(true); setMsg('');

@@ -1,12 +1,12 @@
 import { prisma } from '../lib/server/db';
-import { loadSeedFiles, seedMaster, wipeTransactional, NOT_SEEDED } from '../lib/server/seedCore';
+import { loadSeedFiles, seedMaster, wipeTransactional } from '../lib/server/seedCore';
 import { startRun } from '../lib/server/runner';
 
 async function main() {
   console.log('Seeding master data, users, settings, ERP connections and FX rates…');
   await seedMaster();
   await wipeTransactional();
-  console.log(`Loading company files (all except ${NOT_SEEDED}, kept for the live upload demo)…`);
+  console.log('Loading all company files…');
   await loadSeedFiles((s) => console.log(s));
   console.log('Running the initial reconciliation…');
   const id = await startRun('seed', 'AUTO');
