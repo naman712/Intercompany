@@ -3,9 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import clsx from 'clsx';
-import { Amt, Badge, Button, Card, ClickCard, Kpi, Select, Spinner, api } from './ui';
+import { Amt, Button, Card, Kpi, Select, Spinner, api } from './ui';
 import { AgeChart, ReasonChart } from './charts';
-import { COMPANIES, companyLabel, DATA_TYPE_LABEL } from '@/lib/labels';
+import { COMPANIES, companyLabel } from '@/lib/labels';
 import { REASON_LABEL } from '@/lib/reco/model';
 import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
@@ -96,27 +96,6 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
       </div>
       {err && <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{err}</div>}
       {!data.run && <Card><div className="text-sm text-slate-600">No reconciliation has been run yet.{user.role === 'CONTROLLER' ? ' Click “Run reconciliation”.' : ''}</div></Card>}
-
-      {/* load status strip */}
-      <div className="grid grid-cols-5 gap-3">
-        {data.loadStatus.map((l: any) => (
-          <ClickCard key={l.code} href={`/inbox?company=${l.code}`} title={`Open the Data Inbox for ${companyLabel(l.code)}`} className={clsx('px-3 py-2', !l.lastLoad ? '!border-red-200' : l.stale ? '!border-amber-200' : '')}>
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-navy-800">{companyLabel(l.code)}</span>
-              {!l.lastLoad ? <Badge color="red">No data</Badge> : l.stale ? <Badge color="amber" title="Older than 2 days">Stale</Badge> : <Badge color="green">Fresh</Badge>}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">Last load: {l.lastLoad ? fmtDateTime(l.lastLoad) : '—'}</div>
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {Object.entries(l.datasets).map(([t, v]: [string, any]) => (
-                <span key={t} title={v ? `${DATA_TYPE_LABEL[t]}: ${v.rows} rows via ${v.source === 'API' ? 'ERP API' : 'upload'} on ${fmtDateTime(v.at)}` : `${DATA_TYPE_LABEL[t]}: not loaded`}
-                  className={clsx('rounded px-1.5 py-0.5 text-[10px] font-medium', v ? (v.source === 'API' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800') : 'bg-slate-100 text-slate-400')}>
-                  {DATA_TYPE_LABEL[t]}{v ? (v.source === 'API' ? ' · API' : ' · Upl') : ''}
-                </span>
-              ))}
-            </div>
-          </ClickCard>
-        ))}
-      </div>
 
       {data.kpis && (
         <div className="grid grid-cols-6 gap-3">
