@@ -87,8 +87,6 @@ Because there is no sign-in, anyone who can reach the app can pick any profile. 
    - As Rahul, open Exceptions, expand an item, set it to *In progress*, comment, then *Proposed*. The suggested journal entry is pre-filled.
    - Rahul cannot accept it.
    - As the controller, set it to **Accepted**. Every change appears in the Audit log.
-5. **Accuracy.**
-   - As the controller, open Accuracy. It scores the latest run against the answer key: overall 99.8%; cash, loans and recharges 100%; unexplained 0.
 
 ## How it is built
 

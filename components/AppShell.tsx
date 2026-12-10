@@ -8,7 +8,7 @@ import {
 } from '@neofloai/atoms';
 import type { DrawerProps, SidebarResizeHandleProps, TooltipProps } from '@neofloai/atoms';
 import {
-  CheckIcon, ClockCounterClockwiseIcon, GearSixIcon, UserSwitchIcon, ScrollIcon, SidebarSimpleIcon, SquaresFourIcon, TargetIcon, TrayIcon, ArrowsLeftRightIcon,
+  CheckIcon, ClockCounterClockwiseIcon, GearSixIcon, UserSwitchIcon, ScrollIcon, SidebarSimpleIcon, SquaresFourIcon, TrayIcon, ArrowsLeftRightIcon,
 } from '@neofloai/atoms/icons';
 import { ROLE_LABEL, companyLabel } from '@/lib/labels';
 
@@ -29,7 +29,6 @@ const SECTIONS: { key: string; label?: string; items: NavItem[] }[] = [
   { key: 'control', label: 'Control', items: [
     { href: '/runs', label: 'Runs', Icon: ClockCounterClockwiseIcon },
     { href: '/audit', label: 'Audit log', Icon: ScrollIcon },
-    { href: '/accuracy', label: 'Accuracy', Icon: TargetIcon, controllerOnly: true },
     { href: '/settings', label: 'Settings', Icon: GearSixIcon, controllerOnly: true },
   ] },
 ];
@@ -122,7 +121,6 @@ export default function AppShell({ user, profiles, children }: { user: ShellUser
             ))}
             <Divider />
             {controller && <MenuItem component={Link} href="/settings"><GearSixIcon size={16} />Settings</MenuItem>}
-            {controller && <MenuItem component={Link} href="/accuracy"><TargetIcon size={16} />Accuracy</MenuItem>}
             <MenuItem component={Link} href="/audit"><ScrollIcon size={16} />Audit log</MenuItem>
           </AccountMenu>
         </Navbar>
