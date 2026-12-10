@@ -9,7 +9,8 @@ import { analyseSheets, normaliseRows, parseFile, type ColumnMapping, type Detec
 import type { DataType } from '../types';
 import type { SessionUser } from './auth';
 
-export const UPLOAD_DIR = path.join(process.cwd(), 'uploads');
+// Vercel's app folder is read-only: uploads go to /tmp there and last only as long as the server instance.
+export const UPLOAD_DIR = process.env.VERCEL ? '/tmp/uploads' : path.join(process.cwd(), 'uploads');
 
 export async function rememberedMappings(): Promise<Record<string, ColumnMapping>> {
   const rows = await prisma.headerMapping.findMany();
