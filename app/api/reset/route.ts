@@ -10,7 +10,7 @@ export async function POST() {
     await wipeTransactional();
     await seedMaster();
     await loadSeedFiles();
-    await audit(u.email, 'RESET_DEMO', 'all', undefined, { reloaded: 'seed files (except 4000 UK)' });
+    await audit(u.email, 'RESET_DEMO', 'all', undefined, { reloaded: 'seed files (all companies)' });
     const runId = await startRun(`reset by ${u.email}`, 'AUTO');
     return Response.json({ ok: true, runId });
   } catch (e) { return apiError(e); }
