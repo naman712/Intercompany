@@ -10,7 +10,7 @@ import { COMPANIES, companyLabel, STREAM_LABEL } from '@/lib/labels';
 import { MatchDialog } from './MatchDetail';
 import { JournalTable } from './JournalForm';
 import { threadsFor, verdictState, type Thread } from './Discussion';
-import { ChatCircleIcon } from '@neofloai/atoms/icons';
+import { BellRingingIcon, ChatCircleIcon } from '@neofloai/atoms/icons';
 import { REASON_LABEL } from '@/lib/reco/model';
 import { classify, gapLabel, suggestionWhy, type Category, type Classified, type Gap } from '@/lib/reco/categories';
 import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
@@ -173,19 +173,33 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [openG, setOpenG] = useState<{ g: any; cls: Classified } | null>(null);
-  const [talk, setTalk] = useState<'ALL' | 'UNREAD' | 'DISCUSSED' | 'AGREED'>('ALL');
+  const [talk, setTalk] = useState<'ALL' | 'REMINDER' | 'UNREAD' | 'DISCUSSED' | 'AGREED'>('ALL');
   const chat = useMemo(() => {
-    const m = new Map<string, { n: number; unread: number; agreed: boolean; verdicts: number }>();
+    // A reminder stays open for a company until that company writes in the discussion after it. Specialists see
+    // reminders to their own company; the controller and viewers see any open reminder.
+    const mineOnly = user.role === 'SPECIALIST' ? user.companyCode : null;
+    const pendingReminder = (msgs: any[]): string | null => {
+      let latest: string | null = null;
+      for (const r of msgs) {
+        if (r.kind !== 'REMINDER') continue;
+        const targets = (r.toCompany ? [r.toCompany] : [a, b]).filter((c: string) => !mineOnly || c === mineOnly);
+        const open = targets.some((c: string) => !msgs.some((x) => (x.kind === 'MESSAGE' || x.kind === 'VERDICT') && x.companyCode === c && x.createdAt > r.createdAt));
+        if (open && (!latest || r.createdAt > latest)) latest = r.createdAt;
+      }
+      return latest;
+    };
+    const m = new Map<string, { n: number; unread: number; agreed: boolean; verdicts: number; reminder: string | null }>();
     for (const it of items) {
       const ts = threadsFor(threads, it.g.items.map((i: any) => i.recordId));
       if (!ts.length) continue;
       const msgs = ts.flatMap((t) => t.messages);
       const v = verdictState(msgs, a, b);
-      m.set(it.g.id, { n: msgs.filter((x) => x.kind !== 'EVENT').length, unread: ts.reduce((s, t) => s + t.unread, 0), agreed: !!v.agreed, verdicts: (v.va ? 1 : 0) + (v.vb ? 1 : 0) });
+      m.set(it.g.id, { n: msgs.filter((x) => x.kind !== 'EVENT').length, unread: ts.reduce((s, t) => s + t.unread, 0), agreed: !!v.agreed, verdicts: (v.va ? 1 : 0) + (v.vb ? 1 : 0), reminder: pendingReminder(msgs) });
     }
     return m;
-  }, [items, threads, a, b]);
-  const talkCount = (k: string) => items.filter((it) => { const c = chat.get(it.g.id); return k === 'UNREAD' ? !!c?.unread : k === 'DISCUSSED' ? !!c?.n : !!c?.agreed; }).length;
+  }, [items, threads, a, b, user.role, user.companyCode]);
+  const talkOk = (k: string, c: ReturnType<typeof chat.get>) => k === 'ALL' || (k === 'REMINDER' ? !!c?.reminder : k === 'UNREAD' ? !!c?.unread : k === 'DISCUSSED' ? !!c?.n : !!c?.agreed);
+  const talkCount = (k: string) => items.filter((it) => talkOk(k, chat.get(it.g.id))).length;
   const reasons = useMemo(() => [...new Set(items.map((it) => it.g.reasonCode))].sort() as string[], [items]);
   const ql = q.trim().toLowerCase();
   const ageOk = (n: number) => age === 'ALL' || (age === '0' ? n <= 30 : age === '31' ? n > 30 && n <= 60 : age === '61' ? n > 60 && n <= 90 : n > 90);
@@ -193,9 +207,14 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
     .filter((it) => cat !== 'UNMATCHED' || gap === 'ALL' || it.cls.gap === gap)
     .filter((it) => reason === 'ALL' || it.g.reasonCode === reason)
     .filter((it) => cat !== 'UNMATCHED' || ageOk(it.age))
-    .filter((it) => { const c = chat.get(it.g.id); return talk === 'ALL' || (talk === 'UNREAD' ? !!c?.unread : talk === 'DISCUSSED' ? !!c?.n : !!c?.agreed); })
+    .filter((it) => talkOk(talk, chat.get(it.g.id)))
     .filter((it) => !ql || it.g.items.some((i: any) => { const r = data.records[i.recordId]; return r && [r.docNo, r.reference, r.invoiceNoLegal, r.assignment, r.itemText].some((v) => v && String(v).toLowerCase().includes(ql)); }))
-    .sort((x, y) => Math.abs(y.g.differenceGc) - Math.abs(x.g.differenceGc) || y.age - x.age || x.g.id.localeCompare(y.g.id));
+    .sort((x, y) => {
+      // Items with an open reminder come first, the most recent reminder on top.
+      const rx = chat.get(x.g.id)?.reminder ?? '', ry = chat.get(y.g.id)?.reminder ?? '';
+      if (rx !== ry) return ry.localeCompare(rx);
+      return Math.abs(y.g.differenceGc) - Math.abs(x.g.differenceGc) || y.age - x.age || x.g.id.localeCompare(y.g.id);
+    });
 
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   async function act(fn: () => Promise<unknown>, ok: string) {
@@ -223,7 +242,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
         </>}
         {cat !== 'PERFECT' && (
           <Select value={talk} onChange={(v) => setTalk(v as typeof talk)} options={[
-            { value: 'ALL', label: 'Any discussion' }, { value: 'UNREAD', label: `Unread messages (${talkCount('UNREAD')})` },
+            { value: 'ALL', label: 'Any discussion' }, { value: 'REMINDER', label: `Open reminders (${talkCount('REMINDER')})` }, { value: 'UNREAD', label: `Unread messages (${talkCount('UNREAD')})` },
             { value: 'DISCUSSED', label: `Being discussed (${talkCount('DISCUSSED')})` }, { value: 'AGREED', label: `Verdict agreed (${talkCount('AGREED')})` },
           ]} />
         )}
@@ -268,6 +287,11 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                           </span>
                         );
                       })()}
+                      {chat.get(g.id)?.reminder && cat !== 'PERFECT' && (
+                        <span title={`Reminder from the Group Controller on ${fmtDateTime(chat.get(g.id)!.reminder!)}`} className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                          <BellRingingIcon size={11} />reminder
+                        </span>
+                      )}
                       {chat.get(g.id)?.agreed && cat !== 'PERFECT' && <Badge color="green">verdict agreed</Badge>}
                     </div>
                     {cat === 'UNMATCHED' && <div className="mt-0.5 text-[11px] text-slate-500">{REASON_LABEL[g.reasonCode] ?? g.reasonCode} · {ag} days</div>}
