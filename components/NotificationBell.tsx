@@ -27,7 +27,7 @@ const ago = (iso: string) => {
 };
 export const itemHref = (n: { a: string; b: string; recordIds: string[] }) => `/pair/${n.a}/${n.b}?open=${encodeURIComponent(n.recordIds[0] ?? '')}`;
 
-export default function NotificationBell() {
+export default function NotificationBell({ userId }: { userId: string }) {
   const router = useRouter();
   const [notes, setNotes] = React.useState<Note[]>([]);
   const [unread, setUnread] = React.useState(0);
@@ -41,6 +41,8 @@ export default function NotificationBell() {
       const res = await fetch(`/api/notifications${!force && version.current ? `?v=${encodeURIComponent(version.current)}` : ''}`, { cache: 'no-store' });
       if (!res.ok) return;
       const d = await res.json();
+      // The profile was switched in another tab (they share the cookie): reload so this page shows that profile too.
+      if (d.userId && d.userId !== userId) { window.location.reload(); return; }
       version.current = d.version;
       if (d.same) return;
       const items = d.items as Note[];
@@ -52,7 +54,7 @@ export default function NotificationBell() {
       setNotes(items);
       setUnread(d.unread);
     } catch { /* offline for a moment – try again on the next tick */ }
-  }, []);
+  }, [userId]);
 
   React.useEffect(() => {
     poll(true);

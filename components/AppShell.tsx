@@ -108,7 +108,7 @@ export default function AppShell({ user, profiles, companies, children }: { user
           <IconButton variant="secondary" appearance="text" size="sm" {...sidebar.toggleProps}><SidebarSimpleIcon /></IconButton>
           <Box sx={{ flex: 1 }} />
           {controller && <ResetDemo />}
-          <NotificationBell />
+          <NotificationBell userId={user.id} />
           <AccountMenu
             user={{ name: user.name, email: user.email, role: profileScope(user) }}
             showThemeSwitch={false}

@@ -8,9 +8,10 @@ export async function GET(req: Request) {
   try {
     const u = await requireUser();
     const have = new URL(req.url).searchParams.get('v');
-    const version = await notificationsVersion();
-    if (have && have === version) return Response.json({ version, same: true });
-    return Response.json({ version, ...(await notificationsFor(u)) });
+    // the profile is part of the version: switching profile (in any tab – the cookie is shared) refetches the list
+    const version = `${u.id}:${await notificationsVersion()}`;
+    if (have && have === version) return Response.json({ version, userId: u.id, same: true });
+    return Response.json({ version, userId: u.id, ...(await notificationsFor(u)) });
   } catch (e) { return apiError(e); }
 }
 
