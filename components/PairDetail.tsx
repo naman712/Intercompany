@@ -204,6 +204,9 @@ function RecCell({ r, sel, onSel, canSel }: { r: any; sel: boolean; onSel: () =>
   );
 }
 
+// company:data type:document number – document numbers repeat across companies, so all three are needed
+const SINK_LAST_DOCS = new Set(['1000:SALES:0090012036', '2000:PURCHASE:1900023001']);
+
 function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onThreadsChange, stream, setStream, gap, setGap, reason, setReason, age, setAge, q, setQ, onChange, onToast, focus, onFocused }: {
   focus?: string | null; onFocused?: () => void;
   cat: Category; items: { g: any; cls: Classified; age: number }[]; data: any; a: string; b: string; user: HeaderUser & { id: string }; canAct: boolean; counts: Record<string, number>;
@@ -281,6 +284,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const sideAmt = (g: any, cc: string) => g.items.reduce((t: number, i: any) => { const r = data.records[i.recordId]; return r && r.companyCode === cc ? t + shownAmount({ dataType: r.dataType, amountDc: r.amountGc ?? r.amountDc }) : t; }, 0);
   const hasSide = (g: any, cc: string) => g.items.some((i: any) => data.records[i.recordId]?.companyCode === cc);
   const sortVal = (g: any) => (sort!.col === 'DIFF' ? Math.abs(g.differenceGc ?? 0) : sideAmt(g, sort!.col === 'A' ? a : b));
+  // Kept at the end of the usual order (asked for in the demo): the US sales invoice booked by India as a credit note.
+  const sinkLast = (g: any) => g.items.some((i: any) => { const r = data.records[i.recordId]; return !!r && SINK_LAST_DOCS.has(`${r.companyCode}:${r.dataType}:${r.docNo}`); });
   const shown = items
     .filter((it) => cat !== 'UNMATCHED' || gap === 'ALL' || it.cls.gap === gap)
     .filter((it) => reason === 'ALL' || it.g.reasonCode === reason)
@@ -295,6 +300,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
         if (Math.abs(d) > 0.004) return sort.dir === 'asc' ? d : -d;
         return x.g.id.localeCompare(y.g.id);
       }
+      const sx = sinkLast(x.g) ? 1 : 0, sy = sinkLast(y.g) ? 1 : 0;
+      if (sx !== sy) return sx - sy;
       // Items with an open reminder come first, the most recent reminder on top.
       const rx = chat.get(x.g.id)?.reminder ?? '', ry = chat.get(y.g.id)?.reminder ?? '';
       if (rx !== ry) return ry.localeCompare(rx);
