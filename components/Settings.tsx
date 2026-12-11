@@ -317,7 +317,7 @@ function Reset() {
       <Button variant="danger" disabled={busy} onClick={async () => {
         if (!confirm('Reset all demo data?')) return;
         setBusy(true); setMsg('');
-        try { await api('/api/reset', { method: 'POST' }); setMsg('Demo data reset. A reconciliation run has started.'); } catch (e) { setMsg((e as Error).message); }
+        try { await api('/api/reset', { method: 'POST' }); setMsg('Demo data reset and the reconciliation re-run.'); } catch (e) { setMsg((e as Error).message); }
         setBusy(false);
       }}>{busy ? 'Resetting…' : 'Reset demo data'}</Button>
       {msg && <div className="mt-2 text-sm text-navy-700">{msg}</div>}

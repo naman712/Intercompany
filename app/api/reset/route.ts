@@ -1,7 +1,7 @@
 import { apiError, requireUser } from '@/lib/server/auth';
 import { audit } from '@/lib/server/audit';
 import { loadSeedFiles, seedMaster, wipeTransactional } from '@/lib/server/seedCore';
-import { startRun } from '@/lib/server/runner';
+import { runAndWait } from '@/lib/server/runner';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 export async function POST() {
@@ -11,7 +11,7 @@ export async function POST() {
     await seedMaster();
     await loadSeedFiles();
     await audit(u.email, 'RESET_DEMO', 'all', undefined, { reloaded: 'seed files (all companies)' });
-    const runId = await startRun(`reset by ${u.email}`, 'AUTO');
+    const runId = await runAndWait(`reset by ${u.email}`); // finish before answering: Vercel freezes work after the response
     return Response.json({ ok: true, runId });
   } catch (e) { return apiError(e); }
 }

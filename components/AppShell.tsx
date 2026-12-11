@@ -3,13 +3,14 @@ import * as React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
-  AccountMenu, Box, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
+  AccountMenu, Alert, Box, Dialog, DialogActions, DialogContent, DialogTitle, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText, ListSubheader,
   MenuItem, NAVBAR_HEIGHT_PX, Navbar, Stack, Tooltip, Typography, useSidebarToggle,
 } from '@neofloai/atoms';
 import type { DrawerProps, SidebarResizeHandleProps, TooltipProps } from '@neofloai/atoms';
 import {
-  CheckIcon, ClockCounterClockwiseIcon, GearSixIcon, UserSwitchIcon, ScrollIcon, SidebarSimpleIcon, SquaresFourIcon, TrayIcon, ArrowsLeftRightIcon,
+  ArrowCounterClockwiseIcon, CheckIcon, ClockCounterClockwiseIcon, GearSixIcon, UserSwitchIcon, ScrollIcon, SidebarSimpleIcon, SquaresFourIcon, TrayIcon, ArrowsLeftRightIcon,
 } from '@neofloai/atoms/icons';
+import { Button, Spinner } from './ui';
 import { ROLE_LABEL, companyLabel, setCompanies, type CompanyLabel } from '@/lib/labels';
 
 export type HeaderUser = ShellUser;
@@ -105,6 +106,7 @@ export default function AppShell({ user, profiles, companies, children }: { user
         <Navbar>
           <IconButton variant="secondary" appearance="text" size="sm" {...sidebar.toggleProps}><SidebarSimpleIcon /></IconButton>
           <Box sx={{ flex: 1 }} />
+          {controller && <ResetDemo />}
           <AccountMenu
             user={{ name: user.name, email: user.email, role: profileScope(user) }}
             showThemeSwitch={false}
@@ -131,5 +133,43 @@ export default function AppShell({ user, profiles, companies, children }: { user
         <RailContents user={user} brand={false} onNavigate={sidebar.closePeek} />
       </Drawer>
     </Stack>
+  );
+}
+
+/** Header button (Group Controller): wipe and reload the demo data, re-run the reconciliation, then reload the page. */
+function ResetDemo() {
+  const [open, setOpen] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState('');
+  async function reset() {
+    setBusy(true); setErr('');
+    try {
+      const res = await fetch('/api/reset', { method: 'POST' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Reset failed (${res.status})`);
+      window.location.reload();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  }
+  return (
+    <>
+      <Tooltip title="Reset demo data">
+        <IconButton variant="secondary" appearance="text" size="sm" aria-label="Reset demo data" onClick={() => { setErr(''); setOpen(true); }} sx={{ mr: 1 }}><ArrowCounterClockwiseIcon /></IconButton>
+      </Tooltip>
+      <Dialog open={open} onClose={() => !busy && setOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle onClose={busy ? undefined : () => setOpen(false)}>Reset demo data?</DialogTitle>
+        <DialogContent>
+          {busy ? <Spinner label="Resetting and re-running the reconciliation… this takes a few seconds." /> : (
+            <Typography variant="body2" color="text.secondary">
+              Wipes all runs, uploads, manual matches, journal entries and chat, restores the master data, users and settings,
+              reloads the seed files for all companies and runs the reconciliation again. This cannot be undone.
+            </Typography>
+          )}
+          {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button variant="secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={reset}>{busy ? 'Resetting…' : 'Reset demo data'}</Button>
+        </DialogActions>
+      </Dialog>
+    </>
   );
 }
