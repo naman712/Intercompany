@@ -45,8 +45,8 @@ function Users({ d, save }: any) {
   const userOpts = [{ value: '', label: '—' }, ...d.users.filter((u: any) => u.active && u.role !== 'VIEWER').map((u: any) => ({ value: u.id, label: u.name }))];
   const setR = (i: number, k: string, v: string) => setResp((rs) => rs.map((r, j) => (j === i ? { ...r, [k]: v || null } : r)));
   return (
-    <div className="grid grid-cols-5 gap-4">
-      <Card className="col-span-3" title="Users" actions={<Button size="sm" onClick={() => setEdit({ name: '', email: '', role: 'SPECIALIST', companyCode: '1000', active: true })}>Add user</Button>}>
+    <div className="flex flex-col gap-4">
+      <Card title="Users" actions={<Button size="sm" onClick={() => setEdit({ name: '', email: '', role: 'SPECIALIST', companyCode: '1000', active: true })}>Add user</Button>}>
         <Table>
           <thead><tr>{['Name', 'Email', 'Role', 'Company', 'Status', ''].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{d.users.map((u: any) => (
@@ -67,7 +67,7 @@ function Users({ d, save }: any) {
           </div>
         )}
       </Card>
-      <Card className="col-span-2" title="Upload responsibility matrix" actions={<Button size="sm" onClick={() => save('responsibility', resp, 'Responsibility matrix saved')}>Save</Button>}>
+      <Card title="Upload responsibility matrix" actions={<Button size="sm" onClick={() => save('responsibility', resp, 'Responsibility matrix saved')}>Save</Button>}>
         <Table>
           <thead><tr>{['Company', 'Primary uploader', 'Backup uploader', 'Exception owner'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
           <tbody>{resp.map((r, i) => (
