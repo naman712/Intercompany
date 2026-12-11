@@ -6,7 +6,7 @@ import { COMPANIES, ROLE_LABEL, companyLabel } from '@/lib/labels';
 import { fmtDateTime } from '@/lib/format';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type T = 'users' | 'companies' | 'coa' | 'erp' | 'params' | 'norm' | 'reset';
+type T = 'users' | 'companies' | 'coa' | 'params' | 'norm' | 'reset';
 const CATEGORIES = ['AR_TRADE', 'AP_TRADE', 'LOAN_REC', 'LOAN_PAY', 'INT_REC', 'INT_PAY', 'ICCA_REC', 'ICCA_PAY', 'IC_REVENUE', 'IC_EXPENSE', 'INT_INCOME', 'INT_EXPENSE', 'IC_OTHER_INCOME', 'RECHARGE_EXPENSE', 'NON_IC_SUSPENSE', 'NON_IC_AP', 'OFFSET'];
 
 export default function Settings() {
@@ -25,13 +25,12 @@ export default function Settings() {
       <h1 className="text-xl font-semibold text-navy-800">Settings</h1>
       <Tabs<T> value={tab} onChange={(t) => { setTab(t); setMsg(null); }} tabs={[
         { key: 'users', label: 'Users & upload responsibility' }, { key: 'companies', label: 'Company master' }, { key: 'coa', label: 'Chart of accounts' },
-        { key: 'erp', label: 'ERP connections' }, { key: 'params', label: 'Reconciliation parameters' }, { key: 'norm', label: 'Reference normalisation' }, { key: 'reset', label: 'Reset demo' },
+        { key: 'params', label: 'Reconciliation parameters' }, { key: 'norm', label: 'Reference normalisation' }, { key: 'reset', label: 'Reset demo' },
       ]} />
       {msg && <div className={clsx('rounded-md px-3 py-2 text-sm', msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{msg.text}</div>}
       {tab === 'users' && <Users d={d} save={save} />}
       {tab === 'companies' && <Companies d={d} save={save} />}
       {tab === 'coa' && <Coa d={d} save={save} />}
-      {tab === 'erp' && <Erp d={d} save={save} />}
       {tab === 'params' && <Params d={d} save={save} />}
       {tab === 'norm' && <Norm d={d} save={save} />}
       {tab === 'reset' && <Reset />}
@@ -135,40 +134,13 @@ function Coa({ d, save }: any) {
   );
 }
 
-function Erp({ d, save }: any) {
-  const [cs, setCs] = useState<any[]>(d.connections.map((c: any) => ({ ...c, newSecret: '' })));
-  const [test, setTest] = useState<Record<string, any>>({});
-  const set = (i: number, patch: any) => setCs((x) => x.map((c, j) => (j === i ? { ...c, ...patch } : c)));
-  return (
-    <div className="flex flex-col gap-3">
-      {cs.map((c, i) => (
-        <Card key={c.companyCode} title={`${companyLabel(c.companyCode)} · ${c.systemType}`} actions={<>
-          <Button size="sm" variant="secondary" onClick={async () => { setTest({ ...test, [c.companyCode]: { text: 'Testing…' } }); try { const r = await api<any>('/api/erp/test', { method: 'POST', json: { companyCode: c.companyCode } }); setTest({ ...test, [c.companyCode]: { ok: r.ok, text: r.message } }); } catch (e) { setTest({ ...test, [c.companyCode]: { ok: false, text: (e as Error).message } }); } }}>Test connection</Button>
-          <Button size="sm" onClick={() => save('erp', c, `Connection ${c.companyCode} saved`)}>Save</Button></>}>
-          <div className="grid grid-cols-8 gap-2 text-xs">
-            <label>System<Select value={c.systemType} onChange={(v) => set(i, { systemType: v })} options={['SAP S/4HANA', 'SAP ECC', 'Oracle', 'NetSuite', 'Other'].map((x) => ({ value: x, label: x }))} className="block w-full" /></label>
-            <label className="col-span-3">Base URL<Input value={c.baseUrl} onChange={(e) => set(i, { baseUrl: e.target.value })} className="block w-full font-mono" /></label>
-            <label>Client<Input value={c.client ?? ''} onChange={(e) => set(i, { client: e.target.value })} className="block w-full" /></label>
-            <label>Auth<Select value={c.authType} onChange={(v) => set(i, { authType: v })} options={[{ value: 'BASIC', label: 'Basic' }, { value: 'OAUTH2', label: 'OAuth2 client cred.' }, { value: 'API_KEY', label: 'API key' }]} className="block w-full" /></label>
-            <label>User / client id<Input value={c.username ?? ''} onChange={(e) => set(i, { username: e.target.value })} className="block w-full" /></label>
-            <label>Secret (encrypted)<Input type="password" placeholder={c.secretMasked || 'not set'} value={c.newSecret} onChange={(e) => set(i, { newSecret: e.target.value })} className="block w-full" /></label>
-            <div className="col-span-5 flex items-center gap-3">Data sets: {['SALES', 'PURCHASE', 'AR', 'AP', 'GL'].map((t) => <label key={t} className="flex items-center gap-1"><input type="checkbox" checked={c.datasets.includes(t)} onChange={(e) => set(i, { datasets: e.target.checked ? [...c.datasets, t] : c.datasets.filter((x: string) => x !== t) })} />{t}</label>)}</div>
-            <label className="col-span-2">Schedule (daily at, HH:MM – runs only while the app is running)<Input value={c.schedule ?? ''} placeholder="e.g. 06:00" onChange={(e) => set(i, { schedule: e.target.value })} className="block w-full" /></label>
-            <div className="text-slate-500">Last pull<br />{c.lastPullAt ? fmtDateTime(c.lastPullAt) : 'never'}</div>
-          </div>
-          {test[c.companyCode] && <div className={clsx('mt-2 rounded px-2 py-1 text-xs', test[c.companyCode].ok === false ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-800')}>{test[c.companyCode].text}</div>}
-        </Card>
-      ))}
-    </div>
-  );
-}
-
 const PARAM_FIELDS: [string, string, string][] = [
   ['asOfDate', 'Cut-off (as-of) date', 'date'], ['exactTolerance', 'Amount tolerance – exact match (DC)', 'number'], ['roundingTolerance', 'Amount tolerance – rounding (< DC)', 'number'],
   ['greenToleranceUsd', 'Green tolerance – USD', 'number'], ['greenTolerancePct', 'Green tolerance – share of pair turnover', 'number'], ['amountDateWindowDays', 'Date window for amount-only matches (± days)', 'number'],
   ['comboWindowDays', 'Window for combinations (days)', 'number'], ['comboMaxDocs', 'Max documents per combination', 'number'], ['timingWindowDays', 'Timing window before cut-off (days)', 'number'],
   ['cashInTransitBusinessDays', 'Cash in transit window (business days)', 'number'], ['bankChargeTolerance', 'Bank charge tolerance on receipts (DC)', 'number'],
 ];
+
 function Params({ d, save }: any) {
   const [p, setP] = useState<any>(d.params);
   return (
