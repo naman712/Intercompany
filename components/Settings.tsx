@@ -174,8 +174,8 @@ const PARAM_GROUPS: { title: string; fields: ParamField[] }[] = [
     { key: 'comboMaxDocs', label: 'Max documents per combination', hint: 'Upper limit when splitting or netting', unit: 'documents' },
   ] },
   { title: 'Dashboard colours', fields: [
-    { key: 'greenToleranceUsd', label: 'Green up to', hint: 'A pair is green when its difference is below this…', unit: 'USD' },
-    { key: 'greenTolerancePct', label: '…or this share of pair turnover', hint: 'Whichever of the two is larger', unit: '%', type: 'pct' },
+    { key: 'greenToleranceUsd', label: 'Green tolerance – amount', hint: 'A pair shows green when its difference is within this amount', unit: 'USD' },
+    { key: 'greenTolerancePct', label: 'Green tolerance – % of turnover', hint: 'Or within this % of the pair’s trading volume, whichever is larger', unit: '%', type: 'pct' },
   ] },
 ];
 
