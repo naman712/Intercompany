@@ -275,8 +275,10 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
     for (const i of g.items) { const c = data.records[i.recordId]?.companyCode; if (c) n[c] = (n[c] ?? 0) + 1; }
     return Object.values(n).some((k) => k > 2);
   }, [data.records]);
-  // five items, each a different kind of case, pinned under any open reminders
-  const featured = useMemo(() => pickShowcase(items.filter((it) => !bulky(it.g)), a, b, data.records), [items, a, b, data.records, bulky]);
+  // Kept at the end of the usual order (asked for in the demo): the US sales invoice booked by India as a credit note.
+  const sinkLast = (g: any) => g.items.some((i: any) => { const r = data.records[i.recordId]; return !!r && SINK_LAST_DOCS.has(`${r.companyCode}:${r.dataType}:${r.docNo}`); });
+  // six items, each a different kind of case, pinned to the top of the list for every profile
+  const featured = useMemo(() => pickShowcase(items.filter((it) => !bulky(it.g) && !sinkLast(it.g)), a, b, data.records, 6), [items, a, b, data.records, bulky]); // eslint-disable-line react-hooks/exhaustive-deps
   const reasons = useMemo(() => [...new Set(items.map((it) => it.g.reasonCode))].sort() as string[], [items]);
   const ql = q.trim().toLowerCase();
   const ageOk = (n: number) => age === 'ALL' || (age === '0' ? n <= 30 : age === '31' ? n > 30 && n <= 60 : age === '61' ? n > 60 && n <= 90 : n > 90);
@@ -284,8 +286,6 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const sideAmt = (g: any, cc: string) => g.items.reduce((t: number, i: any) => { const r = data.records[i.recordId]; return r && r.companyCode === cc ? t + shownAmount({ dataType: r.dataType, amountDc: r.amountGc ?? r.amountDc }) : t; }, 0);
   const hasSide = (g: any, cc: string) => g.items.some((i: any) => data.records[i.recordId]?.companyCode === cc);
   const sortVal = (g: any) => (sort!.col === 'DIFF' ? Math.abs(g.differenceGc ?? 0) : sideAmt(g, sort!.col === 'A' ? a : b));
-  // Kept at the end of the usual order (asked for in the demo): the US sales invoice booked by India as a credit note.
-  const sinkLast = (g: any) => g.items.some((i: any) => { const r = data.records[i.recordId]; return !!r && SINK_LAST_DOCS.has(`${r.companyCode}:${r.dataType}:${r.docNo}`); });
   const shown = items
     .filter((it) => cat !== 'UNMATCHED' || gap === 'ALL' || it.cls.gap === gap)
     .filter((it) => reason === 'ALL' || it.g.reasonCode === reason)
@@ -302,13 +302,13 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       }
       const sx = sinkLast(x.g) ? 1 : 0, sy = sinkLast(y.g) ? 1 : 0;
       if (sx !== sy) return sx - sy;
-      // Items with an open reminder come first, the most recent reminder on top.
+      const fx = featured.get(x.g.id)?.rank ?? 99, fy = featured.get(y.g.id)?.rank ?? 99;
+      if (fx !== fy) return fx - fy;
+      // Then items with an open reminder, the most recent reminder on top.
       const rx = chat.get(x.g.id)?.reminder ?? '', ry = chat.get(y.g.id)?.reminder ?? '';
       if (rx !== ry) return ry.localeCompare(rx);
       const bx = bulky(x.g) ? 1 : 0, by = bulky(y.g) ? 1 : 0;
       if (bx !== by) return bx - by;
-      const fx = featured.get(x.g.id)?.rank ?? 99, fy = featured.get(y.g.id)?.rank ?? 99;
-      if (fx !== fy) return fx - fy;
       return Math.abs(y.g.differenceGc) - Math.abs(x.g.differenceGc) || y.age - x.age || x.g.id.localeCompare(y.g.id);
     });
 
@@ -436,7 +436,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                   <td className={td}>{left.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!left.length && <span className="px-1 text-slate-400">--</span>}</td>
                   <td className={clsx(td, 'text-center')}>
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      {cat === 'UNMATCHED' ? <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
+                      {cat === 'UNMATCHED' ? <><Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge>{REASON_LABEL[g.reasonCode] && <span className="text-[11px] text-slate-500">{REASON_LABEL[g.reasonCode]}</span>}</> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
                       {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'manual entry' : 'manual'}</Badge>}
                       {(() => {
                         const c = chat.get(g.id);

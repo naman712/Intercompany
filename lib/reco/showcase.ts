@@ -64,7 +64,13 @@ export function pickShowcase<T extends { g: GroupLike; cls: Classified }>(
 
   // a stable, pair-specific order of the kinds, so different pairs feature different ones
   const pair = [a, b].sort().join('-');
-  const order = [...byKey.keys()].sort((x, y) => hash(`${pair}|${x}`) - hash(`${pair}|${y}`) || x.localeCompare(y));
+  const shuffled = [...byKey.keys()].sort((x, y) => hash(`${pair}|${x}`) - hash(`${pair}|${y}`) || x.localeCompare(y));
+  // Spread over the visible families first (on Not matched the badge: missing / amount / booked incorrectly; on
+  // Suggested the stream), so the top rows look different, then take the remaining kinds.
+  const family = (k: string) => k.split(':')[0];
+  const families = [...new Set(shuffled.map(family))];
+  const order: string[] = [];
+  for (let i = 0; order.length < shuffled.length; i++) for (const f of families) { const k = shuffled.filter((x) => family(x) === f)[i]; if (k) order.push(k); }
   const out = new Map<string, { rank: number } & UseCase>();
   // one item per kind first; if a pair has fewer than five kinds, take a second item of each kind, and so on
   for (let round = 0; out.size < size && order.some((k) => byKey.get(k)!.items.length > round); round++) {
