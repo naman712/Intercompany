@@ -341,6 +341,12 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const selA = selected.filter((id) => data.records[id]?.companyCode === a), selB = selected.filter((id) => data.records[id]?.companyCode === b);
   const mm = checkManualMatch(selected.map((id) => data.records[id]).filter(Boolean), a, b);
   const selectable = canAct && cat === 'UNMATCHED';
+  // One select-all at the top. On Not matched (manual matching) each document has its own checkbox and there is no
+  // per-row one; elsewhere each row has a checkbox for bulk actions on whole items.
+  const selectAll = (
+    <input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }}
+      onChange={() => setRows(visible.map((it) => it.g), !allChecked)} aria-label="Select all items shown" title={allChecked ? 'Clear selection' : `Select all ${visible.length} items shown`} />
+  );
   const g0 = openG?.g;
 
   return (
@@ -404,13 +410,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       {!shown.length ? <Empty>{cat === 'UNMATCHED' && !items.length ? 'Nothing left to fix – every item in this pair is matched.' : 'No items match these filters.'}</Empty> : (
         <Table className="max-h-[640px] rounded border border-slate-200">
           <thead><tr>
-            {canBulk && (
-              <th className={clsx(th, 'w-8')}>
-                <input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }}
-                  onChange={() => setRows(visible.map((it) => it.g), !allChecked)} aria-label="Select all items shown" title={allChecked ? 'Clear selection' : `Select all ${visible.length} items shown`} />
-              </th>
-            )}
-            <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span>{companyLabel(a)}</span>{sortBtn('A', 'Amount')}</div></th>
+            {canBulk && !recordMode && <th className={clsx(th, 'w-8')}>{selectAll}</th>}
+            <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2">{recordMode && <span className="px-1">{selectAll}</span>}{companyLabel(a)}</span>{sortBtn('A', 'Amount')}</div></th>
             <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}{cat !== 'PERFECT' && <span className="ml-2">{sortBtn('DIFF', 'Difference')}</span>}</th>
             <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span>{companyLabel(b)}</span>{sortBtn('B', 'Amount')}</div></th>
           </tr></thead>
@@ -420,7 +421,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
               const left = recs.filter((r: any) => r.companyCode === a), right = recs.filter((r: any) => r.companyCode === b);
               return (
                 <tr key={g.id} className={clsx(rowChecked(g) ? 'bg-sky-50' : BAND[i % 2], 'cursor-pointer hover:bg-slate-100')} onClick={() => setOpenG({ g, cls })} title="Show details">
-                  {canBulk && (
+                  {canBulk && !recordMode && (
                     <td className={clsx(td, 'w-8')} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={rowChecked(g)} onChange={() => setRows([g], !rowChecked(g))} aria-label="Select this item" />
                     </td>
