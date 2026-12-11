@@ -10,7 +10,7 @@ import { COMPANIES, companyLabel, STREAM_LABEL } from '@/lib/labels';
 import { MatchDialog } from './MatchDetail';
 import { JournalTable } from './JournalForm';
 import { threadsFor, verdictState, type Thread } from './Discussion';
-import { BellRingingIcon, ChatCircleIcon, FunnelSimpleIcon } from '@neofloai/atoms/icons';
+import { ArrowDownIcon, ArrowUpIcon, ArrowsDownUpIcon, BellRingingIcon, ChatCircleIcon, FunnelSimpleIcon } from '@neofloai/atoms/icons';
 import { REASON_LABEL } from '@/lib/reco/model';
 import { classify, gapLabel, type Category, type Classified, type Gap } from '@/lib/reco/categories';
 import { pickShowcase } from '@/lib/reco/showcase';
@@ -226,6 +226,19 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
     if (it) { setOpenG({ g: it.g, cls: it.cls }); onFocused?.(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus, items]);
+  const [sort, setSort] = useState<{ col: 'A' | 'B' | 'DIFF'; dir: 'asc' | 'desc' } | null>(null);
+  // click: high → low, again: low → high, again: back to the usual order
+  const cycleSort = (col: 'A' | 'B' | 'DIFF') => setSort((s) => (!s || s.col !== col ? { col, dir: 'desc' } : s.dir === 'desc' ? { col, dir: 'asc' } : null));
+  const sortBtn = (col: 'A' | 'B' | 'DIFF', label: string) => {
+    const on = sort?.col === col;
+    const Icon = !on ? ArrowsDownUpIcon : sort!.dir === 'desc' ? ArrowDownIcon : ArrowUpIcon;
+    return (
+      <button type="button" onClick={() => cycleSort(col)} className={clsx('inline-flex items-center gap-1 rounded px-1 hover:bg-slate-200', on ? 'text-navy-800' : 'text-slate-500')}
+        title={!on ? `Sort by ${label}, high to low` : sort!.dir === 'desc' ? `Sorted high to low – click for low to high` : 'Sorted low to high – click to clear'}>
+        {label} <Icon size={13} weight={on ? 'bold' : 'regular'} />
+      </button>
+    );
+  };
   const [talk, setTalk] = useState<'ALL' | 'REMINDER' | 'UNREAD' | 'DISCUSSED' | 'AGREED'>('ALL');
   const chat = useMemo(() => {
     // A reminder stays open for a company until that company writes in the discussion after it. Specialists see
@@ -264,6 +277,10 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const reasons = useMemo(() => [...new Set(items.map((it) => it.g.reasonCode))].sort() as string[], [items]);
   const ql = q.trim().toLowerCase();
   const ageOk = (n: number) => age === 'ALL' || (age === '0' ? n <= 30 : age === '31' ? n > 30 && n <= 60 : age === '61' ? n > 60 && n <= 90 : n > 90);
+  // Sort by a company's amount (debit + / credit −, in group currency so USD and INR compare) or by the difference.
+  const sideAmt = (g: any, cc: string) => g.items.reduce((t: number, i: any) => { const r = data.records[i.recordId]; return r && r.companyCode === cc ? t + shownAmount({ dataType: r.dataType, amountDc: r.amountGc ?? r.amountDc }) : t; }, 0);
+  const hasSide = (g: any, cc: string) => g.items.some((i: any) => data.records[i.recordId]?.companyCode === cc);
+  const sortVal = (g: any) => (sort!.col === 'DIFF' ? Math.abs(g.differenceGc ?? 0) : sideAmt(g, sort!.col === 'A' ? a : b));
   const shown = items
     .filter((it) => cat !== 'UNMATCHED' || gap === 'ALL' || it.cls.gap === gap)
     .filter((it) => reason === 'ALL' || it.g.reasonCode === reason)
@@ -271,6 +288,13 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
     .filter((it) => talkOk(talk, chat.get(it.g.id)))
     .filter((it) => !ql || it.g.items.some((i: any) => { const r = data.records[i.recordId]; return r && [r.docNo, r.reference, r.invoiceNoLegal, r.assignment, r.itemText].some((v) => v && String(v).toLowerCase().includes(ql)); }))
     .sort((x, y) => {
+      if (sort) {
+        // an item without that company's side always goes last
+        if (sort.col !== 'DIFF') { const side = sort.col === 'A' ? a : b; const hx = hasSide(x.g, side), hy = hasSide(y.g, side); if (hx !== hy) return hx ? -1 : 1; }
+        const d = sortVal(x.g) - sortVal(y.g);
+        if (Math.abs(d) > 0.004) return sort.dir === 'asc' ? d : -d;
+        return x.g.id.localeCompare(y.g.id);
+      }
       // Items with an open reminder come first, the most recent reminder on top.
       const rx = chat.get(x.g.id)?.reminder ?? '', ry = chat.get(y.g.id)?.reminder ?? '';
       if (rx !== ry) return ry.localeCompare(rx);
@@ -386,9 +410,9 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                   onChange={() => setRows(visible.map((it) => it.g), !allChecked)} aria-label="Select all items shown" title={allChecked ? 'Clear selection' : `Select all ${visible.length} items shown`} />
               </th>
             )}
-            <th className={clsx(th, 'w-[32%]')}>{companyLabel(a)}</th>
-            <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}</th>
-            <th className={clsx(th, 'w-[32%]')}>{companyLabel(b)}</th>
+            <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span>{companyLabel(a)}</span>{sortBtn('A', 'Amount')}</div></th>
+            <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}{cat !== 'PERFECT' && <span className="ml-2">{sortBtn('DIFF', 'Difference')}</span>}</th>
+            <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span>{companyLabel(b)}</span>{sortBtn('B', 'Amount')}</div></th>
           </tr></thead>
           <tbody>
             {shown.slice(0, 400).map(({ g, cls }, i) => {
