@@ -53,7 +53,13 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
   useEffect(() => { load(); }, [load]);
   const loadThreads = useCallback(() => { api<any>(`/api/discussions?a=${A}&b=${B}`).then((t) => setThreads(t.threads)).catch(() => {}); }, [A, B]);
   // pick up the other company's replies while the page is open
-  useEffect(() => { const t = setInterval(loadThreads, 15000); return () => clearInterval(t); }, [loadThreads]);
+  useEffect(() => {
+    const t = setInterval(loadThreads, 15000);
+    // and refresh at once when the user comes back to this tab or window
+    const onShow = () => { if (document.visibilityState === 'visible') loadThreads(); };
+    window.addEventListener('focus', onShow); document.addEventListener('visibilitychange', onShow);
+    return () => { clearInterval(t); window.removeEventListener('focus', onShow); document.removeEventListener('visibilitychange', onShow); };
+  }, [loadThreads]);
   const canAct = user.role === 'SPECIALIST' && (user.companyCode === A || user.companyCode === B);
 
   const items = useMemo((): Item[] => {
