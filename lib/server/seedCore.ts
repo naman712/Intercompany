@@ -1,6 +1,7 @@
 // Shared by `npm run setup` (prisma/seed.ts) and the "Reset demo" action.
 import fs from 'fs';
 import path from 'path';
+import { chatStore } from './chatStore';
 import { prisma } from './db';
 import { encrypt } from './crypto';
 import { DEFAULT_COA, DEFAULT_COMPANIES, DEFAULT_COUNTER_PAIRS, DEFAULT_LOAN_MAP, DEMO_USERS } from '../master';
@@ -60,9 +61,7 @@ export async function wipeTransactional() {
   await prisma.recoRun.deleteMany();
   await prisma.manualMatch.deleteMany();
   await prisma.journalEntry.deleteMany();
-  await prisma.discussionRead.deleteMany();
-  await prisma.discussionMessage.deleteMany();
-  await prisma.discussion.deleteMany();
+  await chatStore().clear();
   await prisma.derivedKey.deleteMany();
   await prisma.icRecord.deleteMany();
   await prisma.ingestBatch.deleteMany();

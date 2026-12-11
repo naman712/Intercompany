@@ -48,6 +48,17 @@ Then open http://localhost:3000.
 
 `.env` holds `DATABASE_URL`, `NEXTAUTH_URL` (the app's own address, used for the mock SAP base URL) and `ERP_SECRET_KEY`, the AES-256-GCM key for ERP secrets at rest. `.env.example` has demo values.
 
+### Chat on Firebase (needed on Vercel)
+
+Conversations, reminders, verdicts, read markers and chat attachments are stored in Firestore when `FIREBASE_SERVICE_ACCOUNT` is set, so every server and every user sees the same chat. Without it they stay in the local database, which is fine on one machine. Open pages check for changes every 3 seconds.
+
+1. In the [Firebase console](https://console.firebase.google.com), create a project (Google Analytics can be off).
+2. **Build → Firestore Database → Create database**, production mode, any region. Production mode blocks browser access; the app reads and writes from the server with the Admin SDK only.
+3. **Project settings → Service accounts → Generate new private key**. This downloads a JSON file. Keep it private and never commit it.
+4. In Vercel, **Project → Settings → Environment Variables**, add `FIREBASE_SERVICE_ACCOUNT` with the whole JSON file as its value (or the file base64-encoded), for Production and Preview. Then redeploy.
+
+Settings → Reset demo also clears the chat in Firestore. Attachments are up to 4 MB, Vercel's request limit.
+
 ## Profiles (no sign-in)
 
 There is no login. The app opens as the **Group Controller**. To act as someone else, open the avatar menu at the top right and pick a profile under **Switch profile**. The page reloads as that profile. The choice is kept in a cookie (`ic_profile`) and every switch is written to the audit log.

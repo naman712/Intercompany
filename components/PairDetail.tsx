@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
@@ -46,22 +46,34 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
   const [threads, setThreads] = useState<Thread[]>([]);
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
+  const chatVersion = useRef('');
   const load = useCallback(async () => {
     try {
       const [d, j, t] = await Promise.all([api<any>(`/api/pair?a=${A}&b=${B}`), api<any>(`/api/journal-entries?a=${A}&b=${B}`), api<any>(`/api/discussions?a=${A}&b=${B}`)]);
-      setData(d); setJes(j.entries); setThreads(t.threads);
+      setData(d); setJes(j.entries); setThreads(t.threads); chatVersion.current = t.version ?? '';
     } catch (e) { setErr((e as Error).message); }
   }, [A, B]);
   useEffect(() => { load(); }, [load]);
-  const loadThreads = useCallback(() => { api<any>(`/api/discussions?a=${A}&b=${B}`).then((t) => setThreads(t.threads)).catch(() => {}); }, [A, B]);
-  // pick up the other company's replies while the page is open
+  const loadThreads = useCallback(() => {
+    api<any>(`/api/discussions?a=${A}&b=${B}`).then((t) => { setThreads(t.threads); chatVersion.current = t.version ?? ''; }).catch(() => {});
+  }, [A, B]);
+  // Pick up the other company's messages and the controller's reminders while the page is open: every few seconds
+  // ask whether anything changed (one tiny read) and only then reload the conversations.
   useEffect(() => {
-    const t = setInterval(loadThreads, 15000);
-    // and refresh at once when the user comes back to this tab or window
+    let stop = false;
+    const check = async () => {
+      if (stop || document.visibilityState !== 'visible') return;
+      try {
+        const { version } = await api<any>(`/api/discussions?a=${A}&b=${B}&version=1`);
+        if (!stop && version !== chatVersion.current) loadThreads();
+      } catch { /* try again on the next tick */ }
+    };
+    const t = setInterval(check, 3000);
+    // and at once when the user comes back to this tab or window
     const onShow = () => { if (document.visibilityState === 'visible') loadThreads(); };
     window.addEventListener('focus', onShow); document.addEventListener('visibilitychange', onShow);
-    return () => { clearInterval(t); window.removeEventListener('focus', onShow); document.removeEventListener('visibilitychange', onShow); };
-  }, [loadThreads]);
+    return () => { stop = true; clearInterval(t); window.removeEventListener('focus', onShow); document.removeEventListener('visibilitychange', onShow); };
+  }, [A, B, loadThreads]);
   const canAct = user.role === 'SPECIALIST' && (user.companyCode === A || user.companyCode === B);
 
   const items = useMemo((): Item[] => {

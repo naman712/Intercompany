@@ -1,42 +1,36 @@
 // Conversations between the two companies about one item, with verdicts, reminders and journal-entry events.
+// Storage is in chatStore (Firestore when configured, else the app's database); the rules live here.
 import { prisma } from './db';
 import { HttpError, canSeePair, type SessionUser } from './auth';
 import { companyLabel } from '@/lib/labels';
+import { chatStore, type Attachment, type ChatMessage, type ChatThread } from './chatStore';
 
+export type { Attachment } from './chatStore';
 export type MessageKind = 'MESSAGE' | 'VERDICT' | 'REMINDER' | 'EVENT';
 export type VerdictAction = 'CREATE' | 'REVERSE' | 'DIFFERENCE' | 'ACCEPT' | 'NO_ACTION';
-export interface Attachment { fileId: string; fileName: string; size: number }
-
-const pairWhere = (a: string, b: string) => ({ OR: [{ companyA: a, companyB: b }, { companyA: b, companyB: a }] });
-
-/** The conversation for these records: an existing one that shares any record (widened to cover all), else a new one. */
-async function threadFor(a: string, b: string, recordIds: string[]) {
-  const all = await prisma.discussion.findMany({ where: pairWhere(a, b), orderBy: { createdAt: 'asc' } });
-  const want = new Set(recordIds);
-  const hit = all.find((d) => (JSON.parse(d.recordIds) as string[]).some((id) => want.has(id)));
-  if (!hit) return prisma.discussion.create({ data: { companyA: a, companyB: b, recordIds: JSON.stringify([...want]) } });
-  const ids = new Set<string>([...JSON.parse(hit.recordIds), ...want]);
-  return prisma.discussion.update({ where: { id: hit.id }, data: { recordIds: JSON.stringify([...ids]) } });
-}
+type NewInput = {
+  a: string; b: string; recordIds: string[]; kind: MessageKind; body: string;
+  verdict?: { action: VerdictAction; company: string | null }; toCompany?: string | null; attachments?: Attachment[];
+};
 
 export async function listDiscussions(u: SessionUser, a: string, b: string) {
   if (!canSeePair(u, a, b)) throw new HttpError(403, 'You can only see pairs that include your company');
-  const [threads, reads] = await Promise.all([
-    prisma.discussion.findMany({ where: pairWhere(a, b), include: { messages: { orderBy: { createdAt: 'asc' } } } }),
-    prisma.discussionRead.findMany({ where: { userId: u.id } }),
-  ]);
-  const readAt = new Map(reads.map((r) => [r.discussionId, r.readAt.getTime()]));
+  const store = chatStore();
+  const [threads, readAt] = await Promise.all([store.threads(a, b), store.readsFor(u.id)]);
   return threads.map((t) => ({
-    id: t.id, recordIds: JSON.parse(t.recordIds) as string[],
-    unread: t.messages.filter((m) => m.authorId !== u.id && m.createdAt.getTime() > (readAt.get(t.id) ?? 0)).length,
-    messages: t.messages.map((m) => ({ ...m, verdict: m.verdict ? JSON.parse(m.verdict) : null, attachments: JSON.parse(m.attachments) as Attachment[] })),
+    id: t.id, recordIds: t.recordIds,
+    unread: t.messages.filter((m) => m.authorId !== u.id && Date.parse(m.createdAt) > (readAt.get(t.id) ?? 0)).length,
+    messages: t.messages,
   }));
 }
 
-export async function addMessage(u: SessionUser, input: {
-  a: string; b: string; recordIds: string[]; kind: MessageKind; body: string;
-  verdict?: { action: VerdictAction; company: string | null }; toCompany?: string | null; attachments?: Attachment[];
-}) {
+/** A token that changes whenever anything is written in this pair's conversations, so pages poll cheaply. */
+export async function discussionsVersion(u: SessionUser, a: string, b: string) {
+  if (!canSeePair(u, a, b)) throw new HttpError(403, 'You can only see pairs that include your company');
+  return chatStore().version(a, b);
+}
+
+async function validate(u: SessionUser, input: NewInput) {
   const { a, b } = input;
   if (!input.recordIds?.length) throw new HttpError(400, 'No item given');
   const recs = await prisma.icRecord.findMany({ where: { id: { in: input.recordIds } }, select: { companyCode: true } });
@@ -54,31 +48,50 @@ export async function addMessage(u: SessionUser, input: {
     if (!v || !['CREATE', 'REVERSE', 'DIFFERENCE', 'ACCEPT', 'NO_ACTION'].includes(v.action)) throw new HttpError(400, 'Choose a verdict');
     if (['CREATE', 'REVERSE', 'DIFFERENCE'].includes(v.action) && v.company !== a && v.company !== b) throw new HttpError(400, 'Choose which company books the entry');
   }
-  const t = await threadFor(a, b, input.recordIds);
-  const m = await prisma.discussionMessage.create({
-    data: {
-      discussionId: t.id, kind: input.kind, authorId: u.id, authorName: u.name, authorRole: u.role, companyCode: u.companyCode,
-      body: body || (input.kind === 'REMINDER' ? 'Please look at this item and agree how to fix it.' : ''),
-      verdict: input.kind === 'VERDICT' ? JSON.stringify(input.verdict) : null,
-      toCompany: input.kind === 'REMINDER' ? input.toCompany ?? null : null,
-      attachments: JSON.stringify(input.attachments ?? []),
-    },
+  return body;
+}
+
+async function write(u: SessionUser, input: NewInput, body: string, known?: ChatThread[]): Promise<ChatMessage> {
+  const store = chatStore();
+  const t = await store.threadFor(input.a, input.b, input.recordIds, known);
+  const m = await store.addMessage(t, {
+    kind: input.kind, authorId: u.id, authorName: u.name, authorRole: u.role, companyCode: u.companyCode,
+    body: body || (input.kind === 'REMINDER' ? 'Please look at this item and agree how to fix it.' : ''),
+    verdict: input.kind === 'VERDICT' ? input.verdict ?? null : null,
+    toCompany: input.kind === 'REMINDER' ? input.toCompany ?? null : null,
+    attachments: input.attachments ?? [],
   });
   // what you write yourself counts as read
-  await markRead(u, [t.id]);
+  await store.markRead(u.id, [t.id]);
   return m;
 }
 
+export async function addMessage(u: SessionUser, input: NewInput) {
+  return write(u, input, await validate(u, input));
+}
+
+/** The same message (e.g. a reminder) on several items of one pair. */
+export async function addMessages(u: SessionUser, base: Omit<NewInput, 'recordIds'>, items: string[][]) {
+  const inputs = items.map((recordIds) => ({ ...base, recordIds }));
+  const bodies: string[] = [];
+  for (const i of inputs) bodies.push(await validate(u, i));
+  const known = await chatStore().threads(base.a, base.b);
+  // ten at a time: each item is its own conversation, so they do not get in each other's way
+  const out: ChatMessage[] = [];
+  for (let i = 0; i < inputs.length; i += 10) out.push(...await Promise.all(inputs.slice(i, i + 10).map((x, j) => write(u, x, bodies[i + j], known))));
+  return out;
+}
+
 export async function markRead(u: SessionUser, ids: string[]) {
-  const now = new Date();
-  for (const id of ids) await prisma.discussionRead.upsert({ where: { userId_discussionId: { userId: u.id, discussionId: id } }, update: { readAt: now }, create: { userId: u.id, discussionId: id, readAt: now } });
+  await chatStore().markRead(u.id, ids);
 }
 
 /** System note in the item's conversation, e.g. when a journal entry is posted or undone. */
 export async function addEvent(u: SessionUser, a: string, b: string, recordIds: string[], text: string) {
   if (!recordIds.length) return;
-  const t = await threadFor(a, b, recordIds);
-  await prisma.discussionMessage.create({ data: { discussionId: t.id, kind: 'EVENT', authorId: u.id, authorName: u.name, authorRole: u.role, companyCode: u.companyCode, body: text } });
+  const store = chatStore();
+  const t = await store.threadFor(a, b, recordIds);
+  await store.addMessage(t, { kind: 'EVENT', authorId: u.id, authorName: u.name, authorRole: u.role, companyCode: u.companyCode, body: text, verdict: null, toCompany: null, attachments: [] });
 }
 
 export const VERDICT_TEXT = (action: VerdictAction, company: string | null) => ({
