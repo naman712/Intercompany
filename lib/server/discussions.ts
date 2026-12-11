@@ -86,7 +86,7 @@ export async function markRead(u: SessionUser, ids: string[]) {
   await chatStore().markRead(u.id, ids);
 }
 
-/** System note in the item's conversation, e.g. when a journal entry is posted or undone. */
+/** System note in the item's conversation, e.g. when a manual entry is posted or undone. */
 export async function addEvent(u: SessionUser, a: string, b: string, recordIds: string[], text: string) {
   if (!recordIds.length) return;
   const store = chatStore();

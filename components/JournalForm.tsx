@@ -37,7 +37,7 @@ function defaultNarration(kind: JeKind, g: any, src: any[], target: string, othe
   return g.reasonCode === 'DUPLICATE_POSTING' ? `Reverse duplicate posting of ${ref}` : `Reverse ${ref} (${reason.toLowerCase()}) and re-post to ${other}`;
 }
 
-/** Journal entry in the house style: one block per entry, Dr/Cr columns, navy header band. */
+/** Manual entry in the house style: one block per entry, Dr/Cr columns, navy header band. */
 export function JournalTable({ blocks }: { blocks: Preview['blocks'] }) {
   return (
     <div className="overflow-hidden rounded border border-slate-200">
@@ -119,7 +119,7 @@ export function JournalForm({ kind, preferCompany, g, records, a, b, user, asOf,
     setBusy(true); setErr('');
     try {
       const r = await api<{ id: string; docNo: string; resolves: boolean }>('/api/journal-entries', { method: 'POST', json: body });
-      onPosted(`Journal entry ${r.docNo} posted in ${companyLabel(company)}${r.resolves ? ' – item matched' : ''}`);
+      onPosted(`Manual entry ${r.docNo} posted in ${companyLabel(company)}${r.resolves ? ' – item matched' : ''}`);
     } catch (e) { setErr((e as Error).message); setBusy(false); }
   }
 
@@ -165,7 +165,7 @@ export function JournalForm({ kind, preferCompany, g, records, a, b, user, asOf,
         </Alert>
       ) : (
         <Box>
-          <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.75 }}>Journal entry</Typography>
+          <Typography variant="body2" sx={{ fontWeight: 600, mb: 0.75 }}>Manual entry</Typography>
           {preview ? <JournalTable blocks={preview.blocks} /> : !err && <Stack sx={{ alignItems: 'center', py: 3 }}><CircularProgress size={22} /></Stack>}
         </Box>
       )}

@@ -1,5 +1,5 @@
 import { companyLabel } from '@/lib/labels';
-// Journal entries that close a gap between two companies, posted from the reconciliation page.
+// Manual entries that close a gap between two companies, posted from the reconciliation page.
 //  MISSING    – one company never booked the other's document: book the mirror entry.
 //  DIFFERENCE – both booked it, amounts differ: book the difference in one company.
 //  REVERSAL   – booked wrongly (wrong partner/vendor, currency, duplicate): reverse it, optionally re-post it correctly.
@@ -146,13 +146,13 @@ async function build(req: JeRequest, user: SessionUser, docNo: string): Promise<
   let line = 0;
   const base = (): Partial<IcRecord> => ({
     id: '', companyCode: t.code, docNo, lineItem: ++line, fiscalYear: Number(date.slice(0, 4)), postingDate: date, docDate: date,
-    itemText: narration, headerText: `Journal entry ${docNo} · ${user.name}`, status: null, clearingDoc: null, clearingDate: null,
+    itemText: narration, headerText: `Manual entry ${docNo} · ${user.name}`, status: null, clearingDoc: null, clearingDate: null,
   });
   const finish = (r: IcRecord): IcRecord => {
     const lc = fx.convert(r.amountDc, r.docCurrency, t.currency, date);
     const out = { ...r, id: `${t.code}-${r.dataType}-${docNo}-${r.lineItem}`, amountLc: r2(lc), amountGc: r2(fx.toUsd(r.amountDc, r.docCurrency, date)) };
     out.raw = {
-      'Journal entry': docNo, 'Posted by': user.name, 'Company Code': t.code, 'Document Type': out.docType, 'Posting Date': date, 'Account': out.glAccount,
+      'Manual entry': docNo, 'Posted by': user.name, 'Company Code': t.code, 'Document Type': out.docType, 'Posting Date': date, 'Account': out.glAccount,
       'Trading Partner': out.partnerCode, 'Vendor': out.vendorNo, 'Customer': out.customerNo, 'Reference': out.reference, 'Text': narration,
       'Document Currency': out.docCurrency, 'Amount (DC)': out.amountDc, 'Local Currency': t.currency, 'Amount (LC)': out.amountLc,
     };
@@ -249,7 +249,7 @@ export async function postJournal(req: JeRequest, user: SessionUser) {
   const companyOf = new Map([...recs, ...b.created].map((r) => [r.id, r.companyCode]));
   const id = `${req.companyCode}-${docNo}`;
   const batch = await prisma.ingestBatch.create({
-    data: { companyCode: req.companyCode, dataType: 'JE', source: 'JE', fileName: `Journal entry ${docNo}`, sheetName: null, userId: user.id, userName: user.name, detectedConfidence: 1, rowsTotal: b.created.length, status: 'LOADED' },
+    data: { companyCode: req.companyCode, dataType: 'JE', source: 'JE', fileName: `Manual entry ${docNo}`, sheetName: null, userId: user.id, userName: user.name, detectedConfidence: 1, rowsTotal: b.created.length, status: 'LOADED' },
   });
   await upsertRecords(b.created, batch.id);
   const sideOf = (rid: string) => (companyOf.get(rid) === group.companyA ? 'A' : 'B');
@@ -266,8 +266,8 @@ export async function postJournal(req: JeRequest, user: SessionUser) {
     const ids = (JSON.parse(m.recordIds) as { recordId: string }[]).map((x) => x.recordId);
     if (ids.some((x) => touched.includes(x))) await prisma.manualMatch.delete({ where: { id: m.id } });
   }
-  await mk(b.matchMain, 'RESOLVED_BY_JE', `Resolved by journal entry ${docNo} (${user.name})`);
-  await mk(b.matchReversed, 'REVERSED_BY_JE', `Reversed by journal entry ${docNo} (${user.name})`);
+  await mk(b.matchMain, 'RESOLVED_BY_JE', `Resolved by manual entry ${docNo} (${user.name})`);
+  await mk(b.matchReversed, 'REVERSED_BY_JE', `Reversed by manual entry ${docNo} (${user.name})`);
   await prisma.journalEntry.create({
     data: {
       id, kind: req.kind, companyCode: req.companyCode, companyA: group.companyA, companyB: group.companyB, stream: group.stream, narration: b.preview.narration,
@@ -277,7 +277,7 @@ export async function postJournal(req: JeRequest, user: SessionUser) {
     },
   });
   await addEvent(user, group.companyA, group.companyB, [...b.sourceIds, ...b.created.map((r) => r.id)],
-    `Journal entry ${docNo} posted in ${companyLabel(req.companyCode)}: ${b.preview.narration} (${b.preview.currency} ${Math.abs(b.preview.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })})${b.preview.resolves ? ' – item matched' : ''}`);
+    `Manual entry ${docNo} posted in ${companyLabel(req.companyCode)}: ${b.preview.narration} (${b.preview.currency} ${Math.abs(b.preview.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })})${b.preview.resolves ? ' – item matched' : ''}`);
   await audit(user.email, 'JE_POST', id, undefined, { kind: req.kind, company: req.companyCode, amount: b.preview.amount, currency: b.preview.currency, records: b.created.map((r) => r.id) });
   await runAndWait(user.email);
   return { id, docNo, resolves: b.preview.resolves };
@@ -285,16 +285,16 @@ export async function postJournal(req: JeRequest, user: SessionUser) {
 
 export async function undoJournal(id: string, user: SessionUser) {
   const je = await prisma.journalEntry.findUnique({ where: { id } });
-  if (!je || je.status !== 'POSTED') throw new HttpError(404, 'Journal entry not found or already undone');
+  if (!je || je.status !== 'POSTED') throw new HttpError(404, 'Manual entry not found or already undone');
   if (user.role !== 'SPECIALIST' || user.companyCode !== je.companyCode) throw new HttpError(403, 'You can only undo entries in your own company');
   const ids = JSON.parse(je.createdRecordIds) as string[];
   await prisma.derivedKey.deleteMany({ where: { recordId: { in: ids } } });
   await prisma.icRecord.deleteMany({ where: { id: { in: ids } } });
   const mms = JSON.parse(je.manualMatchId ?? '[]') as string[];
   if (mms.length) await prisma.manualMatch.deleteMany({ where: { id: { in: mms } } });
-  await prisma.ingestBatch.updateMany({ where: { source: 'JE', fileName: `Journal entry ${id.split('-')[1]}`, companyCode: je.companyCode }, data: { status: 'DELETED' } });
+  await prisma.ingestBatch.updateMany({ where: { source: 'JE', fileName: `Manual entry ${id.split('-')[1]}`, companyCode: je.companyCode }, data: { status: 'DELETED' } });
   await prisma.journalEntry.update({ where: { id }, data: { status: 'UNDONE', undoneBy: user.email, undoneAt: new Date() } });
-  await addEvent(user, je.companyA, je.companyB, JSON.parse(je.sourceRecordIds), `Journal entry ${id.split('-')[1]} undone – the item is open again`);
+  await addEvent(user, je.companyA, je.companyB, JSON.parse(je.sourceRecordIds), `Manual entry ${id.split('-')[1]} undone – the item is open again`);
   await audit(user.email, 'JE_UNDO', id, { status: 'POSTED' }, { status: 'UNDONE' });
   await runAndWait(user.email);
 }

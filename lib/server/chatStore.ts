@@ -15,6 +15,7 @@ export interface ChatMessage {
 }
 export interface ChatThread { id: string; companyA: string; companyB: string; recordIds: string[]; messages: ChatMessage[] }
 export type NewMessage = Omit<ChatMessage, 'id' | 'discussionId' | 'createdAt'>;
+export interface RecentMessage extends ChatMessage { companyA: string; companyB: string; recordIds: string[] }
 export interface StoredAttachment { fileName: string; data: Buffer; companies: string[] | null; uploaderId: string | null }
 
 export interface ChatStore {
@@ -28,6 +29,10 @@ export interface ChatStore {
   addMessage(thread: ChatThread, m: NewMessage): Promise<ChatMessage>;
   /** Changes whenever anything is written in the pair's conversations; cheap to read. */
   version(a: string, b: string): Promise<string>;
+  /** Changes whenever anything is written in any conversation; cheap to read (drives notifications). */
+  globalVersion(): Promise<string>;
+  /** The latest messages across all pairs, newest first, with their conversation's pair and records. */
+  recent(limit: number): Promise<RecentMessage[]>;
   saveAttachment(fileName: string, data: Buffer, uploaderId: string): Promise<string>;
   getAttachment(fileId: string): Promise<StoredAttachment | null>;
   clear(): Promise<void>;
@@ -85,6 +90,18 @@ const prismaStore: ChatStore = {
       prisma.discussionMessage.count({ where: { discussion: pairWhere(a, b) } }),
     ]);
     return `${n}-${last?.createdAt.getTime() ?? 0}`;
+  },
+  async globalVersion() {
+    const [last, n] = await Promise.all([prisma.discussionMessage.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }), prisma.discussionMessage.count()]);
+    return `${n}-${last?.createdAt.getTime() ?? 0}`;
+  },
+  async recent(limit) {
+    const rows = await prisma.discussionMessage.findMany({ orderBy: { createdAt: 'desc' }, take: limit, include: { discussion: true } });
+    return rows.map((r) => ({
+      id: r.id, discussionId: r.discussionId, kind: r.kind, authorId: r.authorId, authorName: r.authorName, authorRole: r.authorRole, companyCode: r.companyCode, body: r.body,
+      verdict: r.verdict ? JSON.parse(r.verdict) : null, toCompany: r.toCompany, attachments: JSON.parse(r.attachments), createdAt: r.createdAt.toISOString(),
+      companyA: r.discussion.companyA, companyB: r.discussion.companyB, recordIds: JSON.parse(r.discussion.recordIds),
+    }));
   },
   async saveAttachment(fileName, data) { return storeFile(fileName, data); },
   async getAttachment(fileId) {
@@ -213,6 +230,7 @@ const firestoreStore: ChatStore = {
     const batch = db.batch();
     batch.set(ref, { ...data, pairKey: key });
     batch.set(db.collection('chatPairs').doc(key), { version: FieldValue.increment(1), updatedAt: msg.createdAt }, { merge: true });
+    batch.set(db.collection('chatPairs').doc('_all'), { version: FieldValue.increment(1), updatedAt: msg.createdAt }, { merge: true });
     // attachments become visible to both companies of the pair once they are posted
     for (const f of m.attachments) batch.set(db.collection('chatFiles').doc(f.fileId), { companies: [t.companyA, t.companyB] }, { merge: true });
     await batch.commit();
@@ -222,6 +240,24 @@ const firestoreStore: ChatStore = {
     const db = await firestore();
     const d = await db.collection('chatPairs').doc(pairKey(a, b)).get();
     return d.exists ? `${d.get('version')}-${d.get('updatedAt')}` : '0';
+  },
+  async globalVersion() {
+    const db = await firestore();
+    const d = await db.collection('chatPairs').doc('_all').get();
+    return d.exists ? `${d.get('version')}-${d.get('updatedAt')}` : '0';
+  },
+  async recent(limit) {
+    const db = await firestore();
+    const ms = await db.collection('chatMessages').orderBy('createdAt', 'desc').limit(limit).get();
+    const ids = [...new Set(ms.docs.map((d) => d.get('discussionId') as string))];
+    const ts = ids.length ? await db.getAll(...ids.map((id) => db.collection('chatThreads').doc(id))) : [];
+    const thread = new Map(ts.filter((t) => t.exists).map((t) => [t.id, t.data()!]));
+    return ms.docs.flatMap((d) => {
+      const { pairKey: _k, ...m } = d.data() as Omit<ChatMessage, 'id'> & { pairKey?: string };
+      void _k;
+      const t = thread.get(m.discussionId);
+      return t ? [{ ...m, id: d.id, companyA: t.companyA, companyB: t.companyB, recordIds: t.recordIds }] : [];
+    });
   },
   async saveAttachment(fileName, data, uploaderId) {
     const db = await firestore();

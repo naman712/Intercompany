@@ -20,3 +20,10 @@ export function fmtPct(n: number | null | undefined) {
   return n === null || n === undefined ? '–' : `${n.toFixed(1)}%`;
 }
 export const negClass = (n: number | null | undefined) => (n !== null && n !== undefined && n < -0.004 ? 'text-red-600' : '');
+
+/**
+ * A document's amount as shown in the app, debit + / credit −, so the two companies' sides of an item carry opposite
+ * signs. Sales documents are stored as positive amounts (the seller's revenue, a credit), so they show negated:
+ * a sales invoice −, a sales credit note +. Purchases, AR, AP and GL lines are already stored that way.
+ */
+export const shownAmount = (r: { dataType?: string | null; amountDc: number }) => (r.dataType === 'SALES' ? -r.amountDc : r.amountDc);

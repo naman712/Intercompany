@@ -11,6 +11,7 @@ import {
   ArrowCounterClockwiseIcon, CheckIcon, ClockCounterClockwiseIcon, GearSixIcon, UserSwitchIcon, ScrollIcon, SidebarSimpleIcon, SquaresFourIcon, TrayIcon, ArrowsLeftRightIcon,
 } from '@neofloai/atoms/icons';
 import { Button, Spinner } from './ui';
+import NotificationBell from './NotificationBell';
 import { ROLE_LABEL, companyLabel, setCompanies, type CompanyLabel } from '@/lib/labels';
 
 export type HeaderUser = ShellUser;
@@ -107,6 +108,7 @@ export default function AppShell({ user, profiles, companies, children }: { user
           <IconButton variant="secondary" appearance="text" size="sm" {...sidebar.toggleProps}><SidebarSimpleIcon /></IconButton>
           <Box sx={{ flex: 1 }} />
           {controller && <ResetDemo />}
+          <NotificationBell />
           <AccountMenu
             user={{ name: user.name, email: user.email, role: profileScope(user) }}
             showThemeSwitch={false}
@@ -159,7 +161,7 @@ function ResetDemo() {
         <DialogContent>
           {busy ? <Spinner label="Resetting and re-running the reconciliation… this takes a few seconds." /> : (
             <Typography variant="body2" color="text.secondary">
-              Wipes all runs, uploads, manual matches, journal entries and chat, restores the master data, users and settings,
+              Wipes all runs, uploads, manual matches, manual entries and chat, restores the master data, users and settings,
               reloads the seed files for all companies and runs the reconciliation again. This cannot be undone.
             </Typography>
           )}

@@ -195,8 +195,8 @@ export function isOpenAt(r: IcRecord, asOf: string): boolean {
 
 export const REASON_LABEL: Record<string, string> = {
   MATCHED_EXACT: 'Matched – exact reference',
-  RESOLVED_BY_JE: 'Matched – journal entry posted',
-  REVERSED_BY_JE: 'Reversed by journal entry',
+  RESOLVED_BY_JE: 'Matched – manual entry posted',
+  REVERSED_BY_JE: 'Reversed by manual entry',
   MATCHED_REF_FORMAT: 'Matched – reference format',
   MATCHED_REF_IN_TEXT: 'Matched – number in text',
   MATCHED_REF_IN_ASSIGNMENT: 'Matched – number in assignment',

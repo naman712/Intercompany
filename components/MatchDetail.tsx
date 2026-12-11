@@ -11,7 +11,7 @@ import type { HeaderUser } from './AppShell';
 import { gapLabel, suggestionWhy, type Classified, type Gap } from '@/lib/reco/categories';
 import { companyLabel, STREAM_LABEL } from '@/lib/labels';
 import { REASON_LABEL } from '@/lib/reco/model';
-import { fmtAmt, fmtDate } from '@/lib/format';
+import { fmtAmt, fmtDate, shownAmount } from '@/lib/format';
 
 /** Plain-English description of each matching rule. */
 const RULE_TEXT: Record<string, string> = {
@@ -139,7 +139,7 @@ function DocTable({ title, recs, onOpen }: { title: string; recs: any[]; onOpen:
             >
               <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
                 <Typography variant="body2" sx={{ fontWeight: 600 }}>{r.dataType} {r.docType ?? ''} {r.docNo}</Typography>
-                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}><Amt v={r.amountDc} /> {r.docCurrency}</Typography>
+                <Typography variant="body2" sx={{ whiteSpace: 'nowrap' }}><Amt v={shownAmount(r)} /> {r.docCurrency}</Typography>
               </Stack>
               <Box component="dl" sx={{ display: 'grid', gridTemplateColumns: 'auto 1fr', columnGap: 1.5, rowGap: 0.25, m: 0, mt: 0.75 }}>
                 {[

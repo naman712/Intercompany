@@ -36,7 +36,7 @@ export async function PATCH(req: Request) {
     if (body.status && body.status !== ex.status) {
       if (body.status === 'ACCEPTED' && u.role !== 'CONTROLLER') throw new HttpError(403, 'Only the Group IC Controller can accept a resolution');
       if (u.role === 'SPECIALIST' && !SPECIALIST_STATUSES.includes(body.status)) throw new HttpError(403, 'Not allowed');
-      if (body.status === 'PROPOSED' && !(body.proposedEntry ?? ex.proposedEntry ?? ex.suggestedEntry)) throw new HttpError(400, 'A proposed resolution needs a journal entry text');
+      if (body.status === 'PROPOSED' && !(body.proposedEntry ?? ex.proposedEntry ?? ex.suggestedEntry)) throw new HttpError(400, 'A proposed resolution needs a manual entry text');
       data.status = body.status;
       if (body.status === 'PROPOSED' && !body.proposedEntry && !ex.proposedEntry) data.proposedEntry = ex.suggestedEntry;
     }

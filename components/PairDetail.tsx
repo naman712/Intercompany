@@ -15,7 +15,7 @@ import { REASON_LABEL } from '@/lib/reco/model';
 import { classify, gapLabel, type Category, type Classified, type Gap } from '@/lib/reco/categories';
 import { pickShowcase } from '@/lib/reco/showcase';
 import { checkManualMatch } from '@/lib/reco/manualMatch';
-import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
+import { fmtAmt, fmtDate, fmtDateTime, shownAmount } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -91,6 +91,22 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
     });
   }, [data, A]);
 
+  // ?open=<recordId> (from a notification): switch to the item's tab, clear filters and open it
+  const openParam = sp.get('open');
+  const [focus, setFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!openParam || !items.length) return;
+    const it = items.find((x) => x.g.items.some((i: any) => i.recordId === openParam));
+    if (it) {
+      setTab(({ PERFECT: 'perfect', SUGGESTED: 'suggested', UNMATCHED: 'unmatched' } as const)[it.cls.category]);
+      setStream('ALL'); setGap('ALL'); setReason('ALL'); setAge('ALL'); setQ('');
+      setFocus(it.g.id);
+    }
+    const q2 = new URLSearchParams(sp.toString()); q2.delete('open');
+    router.replace(`/pair/${a}/${b}${q2.toString() ? `?${q2}` : ''}`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openParam, items]);
+
   const inStream = (g: any) => stream === 'ALL' || STREAMS.find((s) => s.value === stream)!.streams.includes(g.stream);
   const counts = useMemo(() => {
     const c: Record<string, number> = { PERFECT: 0, SUGGESTED: 0, UNMATCHED: 0, ONLY_A: 0, ONLY_B: 0, AMOUNT: 0, WRONG_BOOKING: 0 };
@@ -132,7 +148,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
           ['perfect', 'Perfectly matched', counts.PERFECT, 'green', 'both companies agree'],
           ['suggested', 'Suggested matches', counts.SUGGESTED, 'amber', 'confirm or reject'],
           ['unmatched', 'Not matched', counts.UNMATCHED, counts.UNMATCHED ? 'red' : 'green', unread ? `${unread} unread message${unread === 1 ? '' : 's'}` : 'discuss, agree, fix'],
-          ['journals', 'Journal entries posted', posted, 'navy', 'from this page'],
+          ['journals', 'Manual entries posted', posted, 'navy', 'from this page'],
         ] as const).map(([k, label, n, tone, sub]) => (
           <button key={k} type="button" onClick={() => setTab(k)}
             className={clsx('rounded-lg border bg-white p-3 text-left transition hover:border-navy-600', tab === k ? 'border-navy-600 ring-1 ring-navy-600' : 'border-slate-200')}>
@@ -156,7 +172,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
           { key: 'perfect', label: <span>Perfectly matched <Badge color="green">{counts.PERFECT}</Badge></span> },
           { key: 'suggested', label: <span>Suggested matches <Badge color="amber">{counts.SUGGESTED}</Badge></span> },
           { key: 'unmatched', label: <span>Not matched <Badge color={counts.UNMATCHED ? 'red' : 'green'}>{counts.UNMATCHED}</Badge></span> },
-          { key: 'journals', label: <span>Journal entries <Badge color="navy">{jes.length}</Badge></span> },
+          { key: 'journals', label: <span>Manual entries <Badge color="navy">{jes.length}</Badge></span> },
           { key: 'openitems', label: 'Open AR / AP' },
         ]} />
         <div className="mt-3">
@@ -165,7 +181,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
               key={tab} cat={TAB_CAT[tab]} items={items.filter((it) => it.cls.category === TAB_CAT[tab] && inStream(it.g))}
               data={data} a={A} b={B} user={user} canAct={canAct} counts={counts} threads={threads} onThreadsChange={loadThreads}
               stream={stream} setStream={setStream} gap={gap} setGap={setGap} reason={reason} setReason={setReason} age={age} setAge={setAge} q={q} setQ={setQ}
-              onChange={load} onToast={(m) => { setToast(m); load(); }}
+              onChange={load} onToast={(m) => { setToast(m); load(); }} focus={focus} onFocused={() => setFocus(null)}
             />
           )}
           {tab === 'journals' && <JournalList entries={jes} records={data.records} user={user} onChange={(m) => { setToast(m); load(); }} />}
@@ -182,13 +198,14 @@ function RecCell({ r, sel, onSel, canSel }: { r: any; sel: boolean; onSel: () =>
       {canSel && <input type="checkbox" checked={sel} onChange={onSel} onClick={(e) => e.stopPropagation()} className="mt-0.5" aria-label={`Select ${r.docNo}`} />}
       <div className="flex min-w-0 flex-1 justify-between gap-2">
         <span className="truncate font-medium text-slate-700">{r.dataType} {r.docType ?? ''} {r.docNo}</span>
-        <span className="whitespace-nowrap"><Amt v={r.amountDc} /> <span className="text-slate-400">{r.docCurrency}</span></span>
+        <span className="whitespace-nowrap"><Amt v={shownAmount(r)} /> <span className="text-slate-400">{r.docCurrency}</span></span>
       </div>
     </div>
   );
 }
 
-function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onThreadsChange, stream, setStream, gap, setGap, reason, setReason, age, setAge, q, setQ, onChange, onToast }: {
+function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onThreadsChange, stream, setStream, gap, setGap, reason, setReason, age, setAge, q, setQ, onChange, onToast, focus, onFocused }: {
+  focus?: string | null; onFocused?: () => void;
   cat: Category; items: { g: any; cls: Classified; age: number }[]; data: any; a: string; b: string; user: HeaderUser & { id: string }; canAct: boolean; counts: Record<string, number>;
   threads: Thread[]; onThreadsChange: () => void;
   stream: string; setStream: (v: string) => void; gap: Gap | 'ALL'; setGap: (v: Gap | 'ALL') => void; reason: string; setReason: (v: string) => void;
@@ -203,6 +220,12 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [openG, setOpenG] = useState<{ g: any; cls: Classified } | null>(null);
+  useEffect(() => {
+    if (!focus) return;
+    const it = items.find((x) => x.g.id === focus);
+    if (it) { setOpenG({ g: it.g, cls: it.cls }); onFocused?.(); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus, items]);
   const [talk, setTalk] = useState<'ALL' | 'REMINDER' | 'UNREAD' | 'DISCUSSED' | 'AGREED'>('ALL');
   const chat = useMemo(() => {
     // A reminder stays open for a company until that company writes in the discussion after it. Specialists see
@@ -382,7 +405,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                   <td className={clsx(td, 'text-center')}>
                     <div className="flex flex-wrap items-center justify-center gap-1">
                       {cat === 'UNMATCHED' ? <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
-                      {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'journal entry' : 'manual'}</Badge>}
+                      {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'manual entry' : 'manual'}</Badge>}
                       {(() => {
                         const c = chat.get(g.id);
                         if (!c || (!c.n && !c.unread)) return null;
@@ -451,11 +474,11 @@ function JournalList({ entries, records, user, onChange }: { entries: any[]; rec
   const [open, setOpen] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  if (!entries.length) return <Empty>No journal entries yet. Open an item under Not matched and choose a fix to post one.</Empty>;
+  if (!entries.length) return <Empty>No manual entries yet. Open an item under Not matched and choose a fix to post one.</Empty>;
   const canUndo = (j: any) => j.status === 'POSTED' && user.role === 'SPECIALIST' && user.companyCode === j.companyCode;
   async function undo() {
     setBusy(true); setErr('');
-    try { await api(`/api/journal-entries/${open.id}`, { method: 'DELETE' }); setOpen(null); onChange(`Journal entry ${open.id.split('-')[1]} undone – the item is open again`); }
+    try { await api(`/api/journal-entries/${open.id}`, { method: 'DELETE' }); setOpen(null); onChange(`Manual entry ${open.id.split('-')[1]} undone – the item is open again`); }
     catch (e) { setErr((e as Error).message); }
     setBusy(false);
   }
@@ -479,7 +502,7 @@ function JournalList({ entries, records, user, onChange }: { entries: any[]; rec
       <Dialog open={!!open} onClose={() => setOpen(null)} fullWidth maxWidth="md" scroll="paper">
         {open && <>
           <DialogTitle onClose={() => setOpen(null)} subtitle={`${KIND_LABEL[open.kind]} · posted in ${companyLabel(open.companyCode)} by ${open.createdByName} · ${fmtDateTime(open.createdAt)}`}>
-            Journal entry {open.id.split('-')[1]}
+            Manual entry {open.id.split('-')[1]}
           </DialogTitle>
           <DialogContent dividers>
             <Stack sx={{ gap: 2 }}>
@@ -511,7 +534,7 @@ function OpenItems({ data, a, b }: { data: any; a: string; b: string }) {
       <div className="mb-1 text-sm font-semibold text-navy-800">{companyLabel(cc)} – open AR / AP with {cc === a ? b : a}</div>
       <Table className="max-h-[600px] rounded border border-slate-200">
         <thead><tr><th className={th}>Type</th><th className={th}>Doc</th><th className={th}>Date</th><th className={th}>Reference</th><th className={th}>Text</th><th className={clsx(th, 'text-right')}>Amount</th><th className={th}>Ccy</th></tr></thead>
-        <tbody>{side(cc).map((r: any) => <tr key={r.id}><td className={td}>{r.dataType} {r.docType}</td><td className={td}>{r.docNo}</td><td className={td}>{fmtDate(r.postingDate)}</td><td className={td}>{r.reference}</td><td className={clsx(td, 'max-w-[220px] truncate')} title={r.itemText}>{r.itemText}</td><td className={clsx(td, 'text-right')}><Amt v={r.amountDc} /></td><td className={td}>{r.docCurrency}</td></tr>)}</tbody>
+        <tbody>{side(cc).map((r: any) => <tr key={r.id}><td className={td}>{r.dataType} {r.docType}</td><td className={td}>{r.docNo}</td><td className={td}>{fmtDate(r.postingDate)}</td><td className={td}>{r.reference}</td><td className={clsx(td, 'max-w-[220px] truncate')} title={r.itemText}>{r.itemText}</td><td className={clsx(td, 'text-right')}><Amt v={shownAmount(r)} /></td><td className={td}>{r.docCurrency}</td></tr>)}</tbody>
       </Table>
     </div>
   );

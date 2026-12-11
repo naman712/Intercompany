@@ -25,7 +25,7 @@ export function useCase(g: GroupLike, cls: Classified, records: Record<string, R
   }
   if (cls.category === 'SUGGESTED') return { key: `${g.stream}:${g.reasonCode}`, label: reason(g.reasonCode) };
   const recs = g.items.map((i) => records[i.recordId]).filter(Boolean);
-  if (g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE') return { key: 'JE', label: 'Closed by a journal entry' };
+  if (g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE') return { key: 'JE', label: 'Closed by a manual entry' };
   if (g.stream === 'LOAN' || g.stream === 'INTEREST') return { key: 'LOAN', label: 'Intercompany loan or interest' };
   if (g.stream === 'CASH') return recs.length > 2 ? { key: 'CASH_CHARGES', label: 'Payment with a small bank-charge line' } : { key: 'CASH', label: 'Cash settlement' };
   if (g.stream === 'RECHARGE') return g.reasonCode === 'SETTLEMENT' ? { key: 'RECHARGE_PAID', label: 'Recharge settled in cash' } : { key: 'RECHARGE', label: 'Cost recharge' };

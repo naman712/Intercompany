@@ -1,4 +1,5 @@
 // Excel (one tab per stream) and PDF statement export for a pair.
+import { shownAmount } from '@/lib/format';
 import ExcelJS from 'exceljs';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { pairDetail } from './pair';
@@ -35,7 +36,7 @@ export async function exportXlsx(a: string, b: string): Promise<Buffer> {
   ws.getColumn(1).width = 60; [2, 3, 4, 5].forEach((c) => (ws.getColumn(c).width = 18));
 
   const recCols = ['Company', 'Type', 'Doc type', 'Doc no', 'Line', 'Posting date', 'Reference', 'Assignment', 'Text', 'GL', 'Currency', 'Amount DC'];
-  const recVals = (r: any) => [r.companyCode, r.dataType, r.docType, r.docNo, r.lineItem, d(r.postingDate), r.reference, r.assignment, r.itemText, r.glAccount, r.docCurrency, r.amountDc];
+  const recVals = (r: any) => [r.companyCode, r.dataType, r.docType, r.docNo, r.lineItem, d(r.postingDate), r.reference, r.assignment, r.itemText, r.glAccount, r.docCurrency, shownAmount(r)];
   for (const [name, streams] of [['Trade', ['TRADE']], ['Cash', ['CASH']], ['Loans & interest', ['LOAN', 'INTEREST']], ['Recharges', ['RECHARGE']]] as [string, string[]][]) {
     const sh = wb.addWorksheet(name);
     sh.addRow(['Group', 'Rule', 'Reason', 'Status', 'Confidence', 'Cardinality', 'Diff DC', 'Diff USD', 'Note', 'Side', ...recCols]).font = { bold: true };
