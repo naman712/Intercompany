@@ -18,6 +18,15 @@ export async function POST(req: Request) {
     const u = await requireUser();
     const body = await req.json();
     if (body.kind === 'EVENT') return Response.json({ error: 'Not allowed' }, { status: 400 });
+    // reminders on several items at once: items is a list of record-id lists, one per item
+    if (body.kind === 'REMINDER' && Array.isArray(body.items)) {
+      if (!body.items.length || body.items.length > 500) return Response.json({ error: 'Select between 1 and 500 items' }, { status: 400 });
+      for (const recordIds of body.items as string[][]) {
+        const m = await addMessage(u, { ...body, recordIds });
+        await audit(u.email, 'REMINDER', m.discussionId, undefined, { body: m.body, to: m.toCompany });
+      }
+      return Response.json({ count: body.items.length });
+    }
     const m = await addMessage(u, body);
     if (m.kind !== 'MESSAGE') await audit(u.email, m.kind === 'VERDICT' ? 'VERDICT' : 'REMINDER', m.discussionId, undefined, { body: m.body, verdict: m.verdict, to: m.toCompany });
     return Response.json({ id: m.id });

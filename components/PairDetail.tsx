@@ -10,9 +10,10 @@ import { COMPANIES, companyLabel, STREAM_LABEL } from '@/lib/labels';
 import { MatchDialog } from './MatchDetail';
 import { JournalTable } from './JournalForm';
 import { threadsFor, verdictState, type Thread } from './Discussion';
-import { BellRingingIcon, ChatCircleIcon } from '@neofloai/atoms/icons';
+import { BellRingingIcon, ChatCircleIcon, FunnelSimpleIcon } from '@neofloai/atoms/icons';
 import { REASON_LABEL } from '@/lib/reco/model';
-import { classify, gapLabel, suggestionWhy, type Category, type Classified, type Gap } from '@/lib/reco/categories';
+import { classify, gapLabel, type Category, type Classified, type Gap } from '@/lib/reco/categories';
+import { pickShowcase } from '@/lib/reco/showcase';
 import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
 
@@ -88,7 +89,6 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
     if (na && nb && na !== nb) router.push(`/pair/${na}/${nb}?tab=${tab}`);
   };
   const visibleCompanies = COMPANIES.map((c) => ({ value: c.code, label: companyLabel(c.code) }));
-  const ccy = (c: string) => COMPANIES.find((x) => x.code === c)?.currency ?? '';
   const posted = jes.filter((j) => j.status === 'POSTED').length;
   const unread = threads.reduce((n, t) => n + t.unread, 0);
 
@@ -100,7 +100,6 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
           Company A <Select value={A} onChange={(v) => go(v, v === B ? A : B)} options={visibleCompanies} />
           ↔ Company B <Select value={B} onChange={(v) => go(v === A ? B : A, v)} options={visibleCompanies} />
         </div>
-        <span className="text-sm text-slate-500">{ccy(A)} / {ccy(B)} · as of {fmtDate(data.run.asOfDate)}</span>
         <div className="ml-auto flex gap-2">
           <a href={`/api/export?a=${A}&b=${B}&format=xlsx`}><Button variant="secondary">Export Excel</Button></a>
           <a href={`/api/export?a=${A}&b=${B}&format=pdf`}><Button variant="secondary">Statement PDF</Button></a>
@@ -176,6 +175,11 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   age: string; setAge: (v: string) => void; q: string; setQ: (v: string) => void; onChange: () => void; onToast: (m: string) => void;
 }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
+  const [rowSel, setRowSel] = useState<Set<string>>(new Set());
+  const [bulk, setBulk] = useState<null | 'ACCEPT' | 'UNMATCH' | 'REMIND'>(null);
+  const [remTo, setRemTo] = useState('BOTH');
+  const [remNote, setRemNote] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [openG, setOpenG] = useState<{ g: any; cls: Classified } | null>(null);
@@ -206,6 +210,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   }, [items, threads, a, b, user.role, user.companyCode]);
   const talkOk = (k: string, c: ReturnType<typeof chat.get>) => k === 'ALL' || (k === 'REMINDER' ? !!c?.reminder : k === 'UNREAD' ? !!c?.unread : k === 'DISCUSSED' ? !!c?.n : !!c?.agreed);
   const talkCount = (k: string) => items.filter((it) => talkOk(k, chat.get(it.g.id))).length;
+  // five items, each a different kind of case, pinned under any open reminders
+  const featured = useMemo(() => pickShowcase(items, a, b, data.records), [items, a, b, data.records]);
   const reasons = useMemo(() => [...new Set(items.map((it) => it.g.reasonCode))].sort() as string[], [items]);
   const ql = q.trim().toLowerCase();
   const ageOk = (n: number) => age === 'ALL' || (age === '0' ? n <= 30 : age === '31' ? n > 30 && n <= 60 : age === '61' ? n > 60 && n <= 90 : n > 90);
@@ -219,14 +225,42 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       // Items with an open reminder come first, the most recent reminder on top.
       const rx = chat.get(x.g.id)?.reminder ?? '', ry = chat.get(y.g.id)?.reminder ?? '';
       if (rx !== ry) return ry.localeCompare(rx);
+      const fx = featured.get(x.g.id)?.rank ?? 99, fy = featured.get(y.g.id)?.rank ?? 99;
+      if (fx !== fy) return fx - fy;
       return Math.abs(y.g.differenceGc) - Math.abs(x.g.differenceGc) || y.age - x.age || x.g.id.localeCompare(y.g.id);
     });
 
+  const activeFilters = [stream !== 'ALL', reason !== 'ALL', cat === 'UNMATCHED' && age !== 'ALL', cat !== 'PERFECT' && talk !== 'ALL', cat === 'UNMATCHED' && gap !== 'ALL'].filter(Boolean).length;
+  const clearFilters = () => { setStream('ALL'); setReason('ALL'); setAge('ALL'); setTalk('ALL'); setGap('ALL'); };
   const toggle = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   async function act(fn: () => Promise<unknown>, ok: string) {
     setBusy(true); setMsg('');
-    try { await fn(); setSel(new Set()); setOpenG(null); onToast(ok); } catch (e) { setMsg((e as Error).message); }
+    try { await fn(); setSel(new Set()); setRowSel(new Set()); setBulk(null); setOpenG(null); onToast(ok); } catch (e) { setMsg((e as Error).message); }
     setBusy(false);
+  }
+
+  // Multi-select. A specialist on Not matched picks documents to match by hand, so a row's checkbox ticks all of its
+  // documents. Everywhere else a row's checkbox selects the whole item for a bulk action.
+  const visible = shown.slice(0, 400);
+  const recordMode = canAct && cat === 'UNMATCHED';
+  const canRemind = user.role === 'CONTROLLER' && cat !== 'PERFECT';
+  const canBulk = canAct || canRemind;
+  const recIds = (g: any): string[] => g.items.map((i: any) => i.recordId);
+  const twoSided = (g: any) => { const ids = recIds(g); return ids.some((id) => data.records[id]?.companyCode === a) && ids.some((id) => data.records[id]?.companyCode === b); };
+  const rowChecked = (g: any) => (recordMode ? recIds(g).every((id) => sel.has(id)) : rowSel.has(g.id));
+  const setRows = (gs: any[], on: boolean) => {
+    if (recordMode) setSel((s) => { const n = new Set(s); for (const g of gs) for (const id of recIds(g)) { if (on) n.add(id); else n.delete(id); } return n; });
+    else setRowSel((s) => { const n = new Set(s); for (const g of gs) { if (on) n.add(g.id); else n.delete(g.id); } return n; });
+  };
+  const allChecked = visible.length > 0 && visible.every((it) => rowChecked(it.g));
+  const someChecked = visible.some((it) => rowChecked(it.g));
+  const picked = recordMode ? [] : visible.filter((it) => rowSel.has(it.g.id));
+  const unmatchable = picked.filter((it) => twoSided(it.g));
+  const plural = (n: number, w: string) => `${n} ${n === 1 ? w : w === 'match' ? 'matches' : `${w}s`}`;
+  function runBulk() {
+    if (bulk === 'ACCEPT') act(() => api('/api/matches', { method: 'PATCH', json: { action: 'ACCEPT', groupIds: picked.map((it) => it.g.id) } }), `${plural(picked.length, 'match')} accepted – moved to Perfectly matched`);
+    if (bulk === 'UNMATCH') act(() => api('/api/matches', { method: 'PATCH', json: { action: 'UNMATCH', groupIds: unmatchable.map((it) => it.g.id) } }), `${plural(unmatchable.length, 'item')} unmatched – both sides moved to Not matched`);
+    if (bulk === 'REMIND') act(() => api('/api/discussions', { method: 'POST', json: { a, b, kind: 'REMINDER', body: remNote, toCompany: remTo === 'BOTH' ? null : remTo, items: picked.map((it) => recIds(it.g)) } }), `Reminder sent on ${plural(picked.length, 'item')}`);
   }
   const selected = [...sel];
   const selA = selected.filter((id) => data.records[id]?.companyCode === a), selB = selected.filter((id) => data.records[id]?.companyCode === b);
@@ -237,37 +271,67 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Select value={stream} onChange={setStream} options={STREAMS.map((s) => ({ value: s.value, label: s.label }))} />
-        <Select value={reason} onChange={setReason} options={[{ value: 'ALL', label: 'All reasons' }, ...reasons.map((r) => ({ value: r, label: REASON_LABEL[r] ?? r }))]} />
-        {cat === 'UNMATCHED' && <Select value={age} onChange={setAge} options={AGES} />}
+        <Button size="sm" variant={showFilters || activeFilters ? 'secondary' : 'ghost'} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+          <FunnelSimpleIcon size={14} /> Filters{activeFilters ? ` (${activeFilters})` : ''}
+        </Button>
         <div className="w-56"><Input value={q} onChange={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search document or reference" /></div>
         {selectable && selected.length > 0 && <>
           <span className="ml-2 text-xs text-slate-500">Selected: {selA.length} × {a} ({fmtAmt(sumSel(selA))}) · {selB.length} × {b} ({fmtAmt(sumSel(selB))})</span>
           <Button size="sm" disabled={busy || !selA.length || !selB.length} onClick={() => act(() => api('/api/matches', { method: 'POST', json: { a, b, stream: data.records[selected[0]] ? (items.find((it) => it.g.items.some((i: any) => i.recordId === selected[0]))?.g.stream ?? 'TRADE') : 'TRADE', recordIds: selected, reasonCode: 'MATCHED_EXACT' } }), 'Manual match saved')}>Match selected</Button>
           <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Clear</Button>
         </>}
-        {cat !== 'PERFECT' && (
-          <Select value={talk} onChange={(v) => setTalk(v as typeof talk)} options={[
-            { value: 'ALL', label: 'Any discussion' }, { value: 'REMINDER', label: `Open reminders (${talkCount('REMINDER')})` }, { value: 'UNREAD', label: `Unread messages (${talkCount('UNREAD')})` },
-            { value: 'DISCUSSED', label: `Being discussed (${talkCount('DISCUSSED')})` }, { value: 'AGREED', label: `Verdict agreed (${talkCount('AGREED')})` },
-          ]} />
-        )}
         <span className="ml-auto text-xs text-slate-500">{shown.length} item{shown.length === 1 ? '' : 's'}</span>
       </div>
-      {cat === 'UNMATCHED' && (
-        <div className="mb-3 flex flex-wrap gap-1.5">
-          {(['ALL', 'ONLY_A', 'ONLY_B', 'AMOUNT', 'WRONG_BOOKING'] as const).map((k) => (
-            <button key={k} type="button" onClick={() => setGap(k)}
-              className={clsx('rounded-full border px-3 py-1 text-xs', gap === k ? 'border-navy-600 bg-navy-50 text-navy-800' : 'border-slate-200 text-slate-600 hover:border-navy-600')}>
-              {k === 'ALL' ? 'All' : gapLabel(k, a, b)} <span className="text-slate-400">{k === 'ALL' ? counts.UNMATCHED : counts[k]}</span>
-            </button>
-          ))}
+      {showFilters && (
+        <div className="mb-3 flex flex-col gap-3 rounded border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select value={stream} onChange={setStream} options={STREAMS.map((s) => ({ value: s.value, label: s.label }))} />
+            <Select value={reason} onChange={setReason} options={[{ value: 'ALL', label: 'All reasons' }, ...reasons.map((r) => ({ value: r, label: REASON_LABEL[r] ?? r }))]} />
+            {cat === 'UNMATCHED' && <Select value={age} onChange={setAge} options={AGES} />}
+            {cat !== 'PERFECT' && (
+              <Select value={talk} onChange={(v) => setTalk(v as typeof talk)} options={[
+                { value: 'ALL', label: 'Any discussion' }, { value: 'REMINDER', label: `Open reminders (${talkCount('REMINDER')})` }, { value: 'UNREAD', label: `Unread messages (${talkCount('UNREAD')})` },
+                { value: 'DISCUSSED', label: `Being discussed (${talkCount('DISCUSSED')})` }, { value: 'AGREED', label: `Verdict agreed (${talkCount('AGREED')})` },
+              ]} />
+            )}
+            {activeFilters > 0 && <Button size="sm" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
+          </div>
+          {cat === 'UNMATCHED' && (
+            <div className="flex flex-wrap gap-1.5">
+              {(['ALL', 'ONLY_A', 'ONLY_B', 'AMOUNT', 'WRONG_BOOKING'] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setGap(k)}
+                  className={clsx('rounded-full border px-3 py-1 text-xs', gap === k ? 'border-navy-600 bg-navy-50 text-navy-800' : 'border-slate-200 text-slate-600 hover:border-navy-600')}>
+                  {k === 'ALL' ? 'All' : gapLabel(k, a, b)} <span className="text-slate-400">{k === 'ALL' ? counts.UNMATCHED : counts[k]}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {picked.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 rounded border border-navy-600/30 bg-navy-50 px-3 py-2">
+          <span className="text-sm font-medium text-navy-800">{plural(picked.length, 'item')} selected</span>
+          {canAct && cat === 'SUGGESTED' && <Button size="sm" disabled={busy} onClick={() => setBulk('ACCEPT')}>Accept {picked.length}</Button>}
+          {canAct && cat !== 'UNMATCHED' && (
+            <Button size="sm" variant="secondary" disabled={busy || !unmatchable.length} onClick={() => setBulk('UNMATCH')}
+              title={unmatchable.length < picked.length ? 'Items with an entry on one side only cannot be unmatched' : undefined}>
+              {cat === 'SUGGESTED' ? 'Not a match' : 'Unmatch'} {unmatchable.length}
+            </Button>
+          )}
+          {canRemind && <Button size="sm" disabled={busy} onClick={() => setBulk('REMIND')}><BellRingingIcon size={14} /> Send reminder ({picked.length})</Button>}
+          <Button size="sm" variant="ghost" onClick={() => setRowSel(new Set())}>Clear selection</Button>
         </div>
       )}
       {msg && <Alert severity="error" sx={{ mb: 1 }}>{msg}</Alert>}
       {!shown.length ? <Empty>{cat === 'UNMATCHED' && !items.length ? 'Nothing left to fix – every item in this pair is matched.' : 'No items match these filters.'}</Empty> : (
         <Table className="max-h-[640px] rounded border border-slate-200">
           <thead><tr>
+            {canBulk && (
+              <th className={clsx(th, 'w-8')}>
+                <input type="checkbox" checked={allChecked} ref={(el) => { if (el) el.indeterminate = someChecked && !allChecked; }}
+                  onChange={() => setRows(visible.map((it) => it.g), !allChecked)} aria-label="Select all items shown" title={allChecked ? 'Clear selection' : `Select all ${visible.length} items shown`} />
+              </th>
+            )}
             <th className={clsx(th, 'w-[32%]')}>{companyLabel(a)}</th>
             <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}</th>
             <th className={clsx(th, 'w-[32%]')}>{companyLabel(b)}</th>
@@ -277,11 +341,21 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
               const recs = g.items.map((it: any) => data.records[it.recordId]).filter(Boolean);
               const left = recs.filter((r: any) => r.companyCode === a), right = recs.filter((r: any) => r.companyCode === b);
               return (
-                <tr key={g.id} className={clsx(BAND[i % 2], 'cursor-pointer hover:bg-slate-100')} onClick={() => setOpenG({ g, cls })} title="Show details">
-                  <td className={td}>{left.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!left.length && <span className="text-[11px] italic text-red-500">missing in {a}</span>}</td>
+                <tr key={g.id} className={clsx(rowChecked(g) ? 'bg-sky-50' : BAND[i % 2], 'cursor-pointer hover:bg-slate-100')} onClick={() => setOpenG({ g, cls })} title="Show details">
+                  {canBulk && (
+                    <td className={clsx(td, 'w-8')} onClick={(e) => e.stopPropagation()}>
+                      <input type="checkbox" checked={rowChecked(g)} onChange={() => setRows([g], !rowChecked(g))} aria-label="Select this item" />
+                    </td>
+                  )}
+                  <td className={td}>{left.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!left.length && <span className="px-1 text-slate-400">--</span>}</td>
                   <td className={clsx(td, 'text-center')}>
                     <div className="flex flex-wrap items-center justify-center gap-1">
                       {cat === 'UNMATCHED' ? <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
+                      {featured.has(g.id) && (
+                        <span title={`Key use case: ${featured.get(g.id)!.label}`} className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
+                          use case {featured.get(g.id)!.rank + 1}
+                        </span>
+                      )}
                       {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'journal entry' : 'manual'}</Badge>}
                       {(() => {
                         const c = chat.get(g.id);
@@ -301,10 +375,9 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                       {chat.get(g.id)?.agreed && cat !== 'PERFECT' && <Badge color="green">verdict agreed</Badge>}
                     </div>
                     {cat === 'UNMATCHED' && <div className="mt-0.5 text-[11px] text-slate-500">{REASON_LABEL[g.reasonCode] ?? g.reasonCode} · {ag} days</div>}
-                    {cat === 'SUGGESTED' && <div className="mx-auto mt-0.5 max-w-[380px] text-[11px] text-slate-500">{suggestionWhy(g.reasonCode, g.differenceGc)}</div>}
                     {(Math.abs(g.differenceDc) >= 0.01 || Math.abs(g.differenceGc) >= 0.01) && <div className="text-[11px]">diff. <Amt v={g.differenceGc} /> USD</div>}
                   </td>
-                  <td className={td}>{right.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!right.length && <span className="text-[11px] italic text-red-500">missing in {b}</span>}</td>
+                  <td className={td}>{right.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!right.length && <span className="px-1 text-slate-400">--</span>}</td>
                 </tr>
               );
             })}
@@ -312,6 +385,27 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
         </Table>
       )}
       {shown.length > 400 && <div className="mt-1 text-xs text-slate-500">Showing the first 400 of {shown.length} – narrow the filters or export to Excel.</div>}
+      <Dialog open={!!bulk} onClose={() => setBulk(null)} fullWidth maxWidth="sm">
+        <DialogTitle onClose={() => setBulk(null)}>
+          {bulk === 'ACCEPT' ? `Accept ${plural(picked.length, 'match')}?` : bulk === 'UNMATCH' ? `${cat === 'SUGGESTED' ? 'Reject' : 'Unmatch'} ${plural(unmatchable.length, 'item')}?` : `Send a reminder on ${plural(picked.length, 'item')}`}
+        </DialogTitle>
+        <DialogContent>
+          {bulk === 'ACCEPT' && <Typography variant="body2">The selected suggestions move to Perfectly matched and stay matched on future runs.</Typography>}
+          {bulk === 'UNMATCH' && <Typography variant="body2">Both sides of each item move to Not matched and are kept apart on future runs.{unmatchable.length < picked.length ? ` ${plural(picked.length - unmatchable.length, 'item')} with an entry on one side only will be skipped.` : ''}</Typography>}
+          {bulk === 'REMIND' && (
+            <Stack sx={{ gap: 1.5, pt: 0.5 }}>
+              <Select value={remTo} onChange={setRemTo} disabled={busy} options={[{ value: 'BOTH', label: 'Remind both companies' }, { value: a, label: `Remind ${companyLabel(a)}` }, { value: b, label: `Remind ${companyLabel(b)}` }]} />
+              <Input value={remNote} onChange={(e) => setRemNote((e.target as HTMLInputElement).value)} placeholder="Add a note (optional)" />
+              <Typography variant="body2" color="text.secondary">Each item gets its own reminder in its discussion and moves to the top of the list for the companies reminded.</Typography>
+            </Stack>
+          )}
+          {msg && <Alert severity="error" sx={{ mt: 1 }}>{msg}</Alert>}
+        </DialogContent>
+        <DialogActions>
+          <Button size="sm" variant="ghost" onClick={() => setBulk(null)} disabled={busy}>Cancel</Button>
+          <Button size="sm" onClick={runBulk} disabled={busy}>{busy ? 'Working…' : bulk === 'ACCEPT' ? 'Accept' : bulk === 'UNMATCH' ? (cat === 'SUGGESTED' ? 'Reject' : 'Unmatch') : 'Send reminders'}</Button>
+        </DialogActions>
+      </Dialog>
       <MatchDialog
         g={g0 ?? null} cls={openG?.cls ?? null} records={data.records} a={a} b={b} user={user} asOf={data.run.asOfDate} threads={threads} onThreadsChange={onThreadsChange}
         onClose={() => setOpenG(null)} onPosted={onToast}
