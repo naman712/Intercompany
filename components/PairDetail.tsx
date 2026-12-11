@@ -46,16 +46,22 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
   const [threads, setThreads] = useState<Thread[]>([]);
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
+  const [chatErr, setChatErr] = useState('');
   const chatVersion = useRef('');
   const load = useCallback(async () => {
     try {
-      const [d, j, t] = await Promise.all([api<any>(`/api/pair?a=${A}&b=${B}`), api<any>(`/api/journal-entries?a=${A}&b=${B}`), api<any>(`/api/discussions?a=${A}&b=${B}`)]);
-      setData(d); setJes(j.entries); setThreads(t.threads); chatVersion.current = t.version ?? '';
+      // the conversations come from a separate store: if they fail, the matches still show
+      const [d, j, t] = await Promise.all([
+        api<any>(`/api/pair?a=${A}&b=${B}`), api<any>(`/api/journal-entries?a=${A}&b=${B}`),
+        api<any>(`/api/discussions?a=${A}&b=${B}`).catch((e: Error) => ({ error: e.message })),
+      ]);
+      setData(d); setJes(j.entries);
+      if (t.error) setChatErr(t.error); else { setChatErr(''); setThreads(t.threads); chatVersion.current = t.version ?? ''; }
     } catch (e) { setErr((e as Error).message); }
   }, [A, B]);
   useEffect(() => { load(); }, [load]);
   const loadThreads = useCallback(() => {
-    api<any>(`/api/discussions?a=${A}&b=${B}`).then((t) => { setThreads(t.threads); chatVersion.current = t.version ?? ''; }).catch(() => {});
+    api<any>(`/api/discussions?a=${A}&b=${B}`).then((t) => { setChatErr(''); setThreads(t.threads); chatVersion.current = t.version ?? ''; }).catch((e: Error) => setChatErr(e.message));
   }, [A, B]);
   // Pick up the other company's messages and the controller's reminders while the page is open: every few seconds
   // ask whether anything changed (one tiny read) and only then reload the conversations.
@@ -143,6 +149,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
       </details>
 
       {toast && <Alert severity="success" onClose={() => setToast('')}>{toast}</Alert>}
+      {chatErr && <Alert severity="warning">Messages and reminders are unavailable right now: {chatErr}</Alert>}
 
       <Card>
         <Tabs<Tab> value={tab} onChange={setTab} tabs={[
@@ -387,7 +394,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                         );
                       })()}
                       {chat.get(g.id)?.reminder && cat !== 'PERFECT' && (
-                        <span title={`Reminder from the Group Controller on ${fmtDateTime(chat.get(g.id)!.reminder!)}`} className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
+                        <span title={`Reminder sent ${fmtDateTime(chat.get(g.id)!.reminder!)}`} className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
                           <BellRingingIcon size={11} />reminder
                         </span>
                       )}

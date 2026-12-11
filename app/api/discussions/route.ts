@@ -27,11 +27,15 @@ export async function POST(req: Request) {
       if (!body.items.length || body.items.length > 500) return Response.json({ error: 'Select between 1 and 500 items' }, { status: 400 });
       const { items, ...base } = body;
       const ms = await addMessages(u, base, items as string[][]);
-      for (const m of ms) await audit(u.email, 'REMINDER', m.discussionId, undefined, { body: m.body, to: m.toCompany });
+      for (const [i, m] of ms.entries()) await audit(u.email, 'REMINDER', `${base.a}-${base.b}`, undefined, { conversation: m.discussionId, records: (items as string[][])[i], body: m.body, to: m.toCompany ?? 'both' });
       return Response.json({ count: body.items.length });
     }
     const m = await addMessage(u, body);
-    if (m.kind !== 'MESSAGE') await audit(u.email, m.kind === 'VERDICT' ? 'VERDICT' : 'REMINDER', m.discussionId, undefined, { body: m.body, verdict: m.verdict, to: m.toCompany });
+    await audit(u.email, m.kind, `${body.a}-${body.b}`, undefined, {
+      conversation: m.discussionId, records: body.recordIds, body: m.body,
+      ...(m.verdict ? { verdict: m.verdict } : {}), ...(m.kind === 'REMINDER' ? { to: m.toCompany ?? 'both' } : {}),
+      ...(m.attachments.length ? { attachments: m.attachments.map((f) => f.fileName) } : {}),
+    });
     return Response.json({ id: m.id });
   } catch (e) { return apiError(e); }
 }

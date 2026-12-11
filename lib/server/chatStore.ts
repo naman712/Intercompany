@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import { prisma } from './db';
 import { storeFile } from './ingest';
+import { getSetting, setSetting } from './config';
 
 export interface Attachment { fileId: string; fileName: string; size: number }
 export interface ChatMessage {
@@ -30,6 +31,9 @@ export interface ChatStore {
   saveAttachment(fileName: string, data: Buffer, uploaderId: string): Promise<string>;
   getAttachment(fileId: string): Promise<StoredAttachment | null>;
   clear(): Promise<void>;
+  /** Small shared settings and markers (e.g. auto reminders), kept next to the chat so every server sees the same. */
+  getMeta<T>(key: string, fallback: T): Promise<T>;
+  setMeta(key: string, value: unknown): Promise<void>;
   readonly maxAttachmentBytes: number;
 }
 
@@ -89,6 +93,8 @@ const prismaStore: ChatStore = {
     const msg = await prisma.discussionMessage.findFirst({ where: { attachments: { contains: `"${fileId}"` } }, include: { discussion: true } });
     return { fileName: f.fileName, data: fs.readFileSync(f.path), companies: msg ? [msg.discussion.companyA, msg.discussion.companyB] : null, uploaderId: null };
   },
+  async getMeta(key, fallback) { return getSetting(`chat:${key}`, fallback); },
+  async setMeta(key, value) { await setSetting(`chat:${key}`, value); },
   async clear() {
     await prisma.discussionRead.deleteMany();
     await prisma.discussionMessage.deleteMany();
@@ -104,15 +110,40 @@ function pairWhere(a: string, b: string) { return { OR: [{ companyA: a, companyB
 // chatPairs (version per pair), chatFiles (+ chatFiles/{id}/chunks for the bytes, 512 KB per chunk).
 const CHUNK = 512 * 1024;
 
-async function firestore() {
+/**
+ * The service-account key, from FIREBASE_SERVICE_ACCOUNT (the key file's JSON, or the same base64-encoded on one
+ * line), or from FIREBASE_PROJECT_ID + FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY.
+ */
+export function serviceAccount(env: Record<string, string | undefined> = process.env): { projectId: string; clientEmail: string; privateKey: string } | null {
+  const raw = env.FIREBASE_SERVICE_ACCOUNT?.trim();
+  if (raw) {
+    let text = raw.replace(/^['"]([\s\S]*)['"]$/, '$1').trim();
+    if (!text.startsWith('{')) {
+      try { text = Buffer.from(text, 'base64').toString('utf8').trim(); } catch { /* reported below */ }
+    }
+    let json: Record<string, string> | undefined;
+    try { json = JSON.parse(text); } catch {
+      // a key pasted through some editors has its \n escapes turned into real line breaks inside the private key
+      try { json = JSON.parse(text.replace(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----\s*/, (k) => k.replace(/\r?\n/g, '\\n'))); } catch (e) {
+        throw new Error(`FIREBASE_SERVICE_ACCOUNT could not be read (${(e as Error).message}). Paste the key base64-encoded on one line instead – see the README.`);
+      }
+    }
+    if (!json?.project_id || !json?.client_email || !json?.private_key) throw new Error('FIREBASE_SERVICE_ACCOUNT is missing project_id, client_email or private_key – use the whole service-account key file');
+    return { projectId: json.project_id, clientEmail: json.client_email, privateKey: json.private_key };
+  }
+  if (env.FIREBASE_PROJECT_ID && env.FIREBASE_CLIENT_EMAIL && env.FIREBASE_PRIVATE_KEY) {
+    return { projectId: env.FIREBASE_PROJECT_ID, clientEmail: env.FIREBASE_CLIENT_EMAIL, privateKey: env.FIREBASE_PRIVATE_KEY.replace(/\\n/g, '\n') };
+  }
+  return null;
+}
+
+export async function firestore() {
   const { getApps, initializeApp, cert } = await import('firebase-admin/app');
   const { getFirestore } = await import('firebase-admin/firestore');
   if (!getApps().length) {
-    const raw = process.env.FIREBASE_SERVICE_ACCOUNT;
-    if (raw) {
-      const json = JSON.parse(raw.trim().startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8'));
-      initializeApp({ credential: cert(json), projectId: json.project_id });
-    } else initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID ?? 'demo-ic-reco' });
+    const sa = serviceAccount();
+    if (sa) initializeApp({ credential: cert(sa), projectId: sa.projectId });
+    else initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID ?? 'demo-ic-reco' });
     getFirestore().settings({ ignoreUndefinedProperties: true });
   }
   return getFirestore();
@@ -210,11 +241,20 @@ const firestoreStore: ChatStore = {
     const parts = (await ref.collection('chunks').get()).docs.sort((x, y) => x.id.localeCompare(y.id));
     return { fileName: f.get('fileName'), data: Buffer.concat(parts.map((d) => Buffer.from(d.get('data')))), companies: f.get('companies') ?? null, uploaderId: f.get('uploaderId') ?? null };
   },
+  async getMeta<T>(key: string, fallback: T) {
+    const db = await firestore();
+    const d = await db.collection('chatMeta').doc(key).get();
+    return d.exists ? (JSON.parse(d.get('value')) as T) : fallback;
+  },
+  async setMeta(key, value) {
+    const db = await firestore();
+    await db.collection('chatMeta').doc(key).set({ value: JSON.stringify(value), updatedAt: new Date().toISOString() });
+  },
   async clear() {
     const db = await firestore();
-    for (const name of ['chatMessages', 'chatThreads', 'chatReads', 'chatPairs', 'chatFiles']) await db.recursiveDelete(db.collection(name));
+    for (const name of ['chatMessages', 'chatThreads', 'chatReads', 'chatPairs', 'chatFiles', 'chatMeta']) await db.recursiveDelete(db.collection(name));
   },
 };
 
-export const usesFirestore = () => !!(process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIRESTORE_EMULATOR_HOST);
+export const usesFirestore = () => !!(process.env.FIREBASE_SERVICE_ACCOUNT || process.env.FIREBASE_PRIVATE_KEY || process.env.FIRESTORE_EMULATOR_HOST);
 export const chatStore = (): ChatStore => (usesFirestore() ? firestoreStore : prismaStore);

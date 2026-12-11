@@ -57,7 +57,8 @@ export async function dashboard(user: SessionUser, f: { a: string; b: string; st
     return { code: cc, lastLoad: last?.createdAt.toISOString() ?? null, stale: !last || Date.now() - last.createdAt.getTime() > 2 * 86400000, datasets: per };
   });
   const loaded = new Set(loadStatus.filter((l) => l.lastLoad).map((l) => l.code));
-  const docCount = await prisma.icRecord.count();
+  const scopeCodes = [f.a, f.b].filter((c) => c && c !== 'ALL');
+  const docCount = await prisma.icRecord.count(scopeCodes.length ? { where: { companyCode: { in: scopeCodes } } } : undefined);
 
   if (!run) return { run: null, params, loadStatus, docCount, matrix: [], kpis: null, reasons: [], ages: [], pnl: [] };
   const statements = JSON.parse(run.statements) as PairStatement[];
@@ -66,6 +67,8 @@ export async function dashboard(user: SessionUser, f: { a: string; b: string; st
   const exceptions = await prisma.exception.findMany({ where: { runId: run.id }, select: { companyA: true, companyB: true, stream: true, reasonCode: true, amountGc: true, ageDays: true, status: true } });
   const groups = await prisma.matchGroup.findMany({ where: { runId: run.id, stream: 'TRADE' }, select: { companyA: true, companyB: true, reasonCode: true, _count: { select: { items: { where: { side: 'A' } } } } } });
 
+  // scope for the matrix, KPIs and charts: selected pair, selected company, or everything visible
+  const inScope = (x: string, y: string) => visible(x, y) && (f.a === 'ALL' || x === f.a || y === f.a) && (f.b === 'ALL' || x === f.b || y === f.b) && (f.a === 'ALL' || f.b === 'ALL' || [x, y].sort().join() === [f.a, f.b].sort().join());
   const exStreams = EX_STREAMS[f.stream];
   const pairStmt = (x: string, y: string) => {
     const [A, B] = [x, y].sort();
@@ -76,6 +79,7 @@ export async function dashboard(user: SessionUser, f: { a: string; b: string; st
   const matrix = codes.map((row) => codes.map((col) => {
     if (row === col) return { row, col, diagonal: true };
     if (!visible(row, col)) return { row, col, hidden: true };
+    if (!inScope(row, col)) return { row, col, outOfScope: true };
     const st = pairStmt(row, col);
     const flip = st && st.companyA !== row; // orient balances to the row company
     const ex = exceptions.filter((e) => ((e.companyA === row && e.companyB === col) || (e.companyA === col && e.companyB === row)) && (!exStreams || exStreams.includes(e.stream)) && !CLOSED.includes(e.status));
@@ -96,8 +100,6 @@ export async function dashboard(user: SessionUser, f: { a: string; b: string; st
     };
   }));
 
-  // scope for KPIs / charts: selected pair, selected company, or everything visible
-  const inScope = (x: string, y: string) => visible(x, y) && (f.a === 'ALL' || x === f.a || y === f.a) && (f.b === 'ALL' || x === f.b || y === f.b) && (f.a === 'ALL' || f.b === 'ALL' || [x, y].sort().join() === [f.a, f.b].sort().join());
   const stScope = codes.flatMap((x) => codes.filter((y) => x < y && inScope(x, y)).map((y) => pairStmt(x, y))).filter(Boolean) as PairStatement[];
   const exScope = exceptions.filter((e) => inScope(e.companyA, e.companyB) && (!exStreams || exStreams.includes(e.stream)));
   const reasons = new Map<string, number>();
@@ -116,7 +118,7 @@ export async function dashboard(user: SessionUser, f: { a: string; b: string; st
   };
   return {
     run: { id: run.id, asOfDate: run.asOfDate, finishedAt: run.finishedAt, durationMs: run.durationMs, stats },
-    params, loadStatus, docCount, matrix, kpis,
+    params, loadStatus, docCount, docScope: scopeCodes, matrix, kpis,
     reasons: [...reasons.entries()].filter(([, v]) => Math.abs(v) >= 0.01).map(([reason, amountUsd]) => ({ reason, amountUsd: Math.round(amountUsd * 100) / 100 })).sort((p, q) => Math.abs(q.amountUsd) - Math.abs(p.amountUsd)),
     ages, pnl,
   };

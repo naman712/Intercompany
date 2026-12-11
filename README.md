@@ -55,7 +55,15 @@ Conversations, reminders, verdicts, read markers and chat attachments are stored
 1. In the [Firebase console](https://console.firebase.google.com), create a project (Google Analytics can be off).
 2. **Build → Firestore Database → Create database**, production mode, any region. Production mode blocks browser access; the app reads and writes from the server with the Admin SDK only.
 3. **Project settings → Service accounts → Generate new private key**. This downloads a JSON file. Keep it private and never commit it.
-4. In Vercel, **Project → Settings → Environment Variables**, add `FIREBASE_SERVICE_ACCOUNT` with the whole JSON file as its value (or the file base64-encoded), for Production and Preview. Then redeploy.
+4. Copy the key as one line: `base64 -i path/to/key.json | tr -d '\n' | pbcopy` (macOS). In Vercel, **Project → Settings → Environment Variables**, add `FIREBASE_SERVICE_ACCOUNT` and paste that as its value, for Production and Preview. Then redeploy. Pasting the JSON file itself also works, but the dashboard can alter multi-line values; the one-line form avoids that.
+
+If chat cannot reach Firebase, the reconciliation page still loads and shows why messages are unavailable.
+
+With Firebase configured, the **audit log** is also kept in Firestore (collection `auditLog`), so every action on every server is recorded permanently; Reset demo does not clear it. It records chat messages, verdicts, reminders, attachment uploads and downloads, matches, journal entries, uploads, exports, settings changes, runs and profile switches.
+
+### Auto reminders
+
+Settings → Reconciliation parameters → **Auto reminders**. When switched on, every item still under Not matched gets a reminder to both companies a set number of days before the end of the as-of month (3 by default, so 27-Nov for November). Vercel Cron calls `/api/auto-reminders` once a day (`vercel.json`); each period's reminders go out once. **Send reminders now** sends them straight away. Set a `CRON_SECRET` environment variable in Vercel so only Vercel's scheduler can call it.
 
 Settings → Reset demo also clears the chat in Firestore. Attachments are up to 4 MB, Vercel's request limit.
 

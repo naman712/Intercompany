@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import clsx from 'clsx';
 import { Badge, Button, Card, Input, Select, Spinner, Table, Tabs, api, td, th } from './ui';
 import { COMPANIES, ROLE_LABEL, companyLabel } from '@/lib/labels';
-import { fmtDateTime } from '@/lib/format';
+import { fmtDate, fmtDateTime } from '@/lib/format';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type T = 'users' | 'companies' | 'coa' | 'params' | 'norm' | 'reset';
@@ -31,7 +31,7 @@ export default function Settings() {
       {tab === 'users' && <Users d={d} save={save} />}
       {tab === 'companies' && <Companies d={d} save={save} />}
       {tab === 'coa' && <Coa d={d} save={save} />}
-      {tab === 'params' && <Params d={d} save={save} />}
+      {tab === 'params' && <><Params d={d} save={save} /><AutoReminders /></>}
       {tab === 'norm' && <Norm d={d} save={save} />}
       {tab === 'reset' && <Reset />}
     </div>
@@ -155,6 +155,44 @@ function Params({ d, save }: any) {
     </Card>
   );
 }
+
+function AutoReminders() {
+  const [st, setSt] = useState<any>(null);
+  const [form, setForm] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const load = useCallback(async () => { const s = await api<any>('/api/auto-reminders?status=1'); setSt(s); setForm(s.settings); }, []);
+  useEffect(() => { load().catch((e) => setNote({ ok: false, text: (e as Error).message })); }, [load]);
+  async function post(json: any, ok: (r: any) => string) {
+    setBusy(true); setNote(null);
+    try { const r = await api<any>('/api/auto-reminders', { method: 'POST', json }); setNote({ ok: true, text: ok(r) }); await load(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
+    setBusy(false);
+  }
+  if (!st || !form) return note ? <div className="text-sm text-red-700">{note.text}</div> : <Spinner label="Loading auto reminders…" />;
+  const due = fmtDate(dueDate(st.monthEnd, form.daysBeforeMonthEnd));
+  return (
+    <Card className="mt-3" title="Auto reminders" actions={<>
+      <Button size="sm" variant="secondary" disabled={busy} onClick={() => post({ action: 'SEND_NOW' }, (r) => `Reminders sent on ${r.sent} not-matched item${r.sent === 1 ? '' : 's'}`)}>Send reminders now</Button>
+      <Button size="sm" disabled={busy} onClick={() => post({ action: 'SAVE', settings: form }, () => 'Auto reminders saved')}>Save</Button>
+    </>}>
+      <div className="flex max-w-3xl flex-col gap-3 text-sm">
+        <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+          Send a reminder on every item still under Not matched, to both companies, before month-end</label>
+        <label className="flex items-center justify-between gap-3">Reminder cut-off – days before month end
+          <Input type="number" min={0} max={27} value={form.daysBeforeMonthEnd} onChange={(e) => setForm({ ...form, daysBeforeMonthEnd: Number(e.target.value) })} className="w-36 text-right" /></label>
+        <label className="flex items-center justify-between gap-3">Message (optional)
+          <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Month-end is close – please agree how to fix this item" className="w-[26rem]" /></label>
+        <div className="rounded-md bg-slate-50 px-3 py-2 text-slate-600">
+          Period ending <b>{fmtDate(st.monthEnd)}</b>: reminders go out on <b>{due}</b>{form.enabled ? '' : ' (switched off)'}.{' '}
+          {st.lastSent ? <>Last sent {fmtDateTime(st.lastSent.sentAt)} on {st.lastSent.items} item{st.lastSent.items === 1 ? '' : 's'} for {st.lastSent.period}{st.lastSent.by === 'schedule' ? ', automatically' : ` by ${st.lastSent.by}`}.</> : 'Not sent yet for any period.'}
+          <div className="mt-1 text-xs text-slate-500">Checked once a day. Each period&apos;s reminders are sent once; “Send reminders now” sends them straight away.</div>
+        </div>
+        {note && <div className={clsx('rounded-md px-3 py-2', note.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{note.text}</div>}
+      </div>
+    </Card>
+  );
+}
+const dueDate = (monthEnd: string, days: number) => new Date(Date.parse(monthEnd) - (Number(days) || 0) * 86400000).toISOString().slice(0, 10);
 
 function Norm({ d, save }: any) {
   const [n, setN] = useState<any>(d.params.normalisation);

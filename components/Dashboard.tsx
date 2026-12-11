@@ -99,7 +99,7 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
 
       {data.kpis && (
         <div className="grid grid-cols-6 gap-3">
-          <Kpi href="/inbox" title="Open the Data Inbox" label="Documents loaded" value={fmtAmt(data.kpis.documents, 0)} sub="all companies, all data types" />
+          <Kpi href="/inbox" title="Open the Data Inbox" label="Documents loaded" value={fmtAmt(data.kpis.documents, 0)} sub={data.docScope?.length ? `${data.docScope.map((c: string) => companyLabel(c)).join(' + ')}, all data types` : 'all companies, all data types'} />
           <Kpi href={excHref({ tab: 'perfect' })} title="Open the perfectly matched items" label="Seller docs matched" value={`${data.kpis.matchRate}%`} sub={`${fmtAmt(data.kpis.matchedDocs, 0)} of ${fmtAmt(data.kpis.sellerDocs, 0)} auto-matched`} tone="green" />
           <Kpi href={excHref({ tab: 'unmatched' })} title="Open the items that are not matched" label="Not matched" value={fmtAmt(data.kpis.openExceptions, 0)} tone={data.kpis.openExceptions ? 'amber' : 'green'} />
           <Kpi href={excHref({ tab: 'unmatched' })} title="Open the items behind the differences" label="Gross difference (USD)" value={fmtAmt(data.kpis.grossDifference)} sub="sum of |pair differences|" />
@@ -156,6 +156,7 @@ function Matrix({ data, a, b, mode, onPick }: { data: Data; a: string; b: string
               <td className={clsx('text-right text-xs font-semibold', (codes[i] === a || codes[i] === b) ? 'text-navy-800' : 'text-slate-500')}>{companyLabel(codes[i])}</td>
               {row.map((cell: any) => {
                 if (cell.diagonal) return <td key={cell.col} className="h-20 rounded-md bg-slate-100" />;
+                if (cell.outOfScope) return <td key={cell.col} className="h-20 rounded-md bg-slate-50" />;
                 if (cell.hidden) return <td key={cell.col} className="h-20 rounded-md bg-slate-100 text-center text-[10px] text-slate-400">no access</td>;
                 const sel = a !== 'ALL' && b !== 'ALL' ? ([cell.row, cell.col].sort().join() === [a, b].sort().join()) : a !== 'ALL' && (cell.row === a || cell.col === a);
                 const val = mode === 'PL' ? cell.pnl.difference : cell.difference;
