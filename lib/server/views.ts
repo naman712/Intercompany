@@ -1,11 +1,10 @@
 // Read models for the dashboard and pair pages, built from the latest run.
 import { prisma } from './db';
 import { latestRun } from './runner';
-import { getParams } from './config';
 import type { PairStatement } from '../reco/model';
 import { TIMING_CODES } from '../reco/model';
 import type { SessionUser } from './auth';
-import { COMPANIES } from '../labels';
+import { getCompanies, getParams } from './config';
 
 export type StreamFilter = 'ALL' | 'TRADE' | 'OPEN_ITEM' | 'CASH' | 'LOANS' | 'RECHARGE';
 const STMT_STREAMS: Record<StreamFilter, PairStatement['stream'][]> = {
@@ -43,7 +42,7 @@ export function cellColour(st: PairStatement | null, openErrors: number, tolUsd:
 export async function dashboard(user: SessionUser, f: { a: string; b: string; stream: StreamFilter; view: string }) {
   const run = await latestRun();
   const params = await getParams();
-  const codes = COMPANIES.map((c) => c.code);
+  const codes = (await getCompanies()).map((c) => c.code);
   const visible = (x: string, y: string) => user.role !== 'SPECIALIST' || x === user.companyCode || y === user.companyCode;
 
   const batches = await prisma.ingestBatch.findMany({ where: { status: 'LOADED' }, orderBy: { createdAt: 'desc' } });

@@ -10,7 +10,7 @@ import type { DrawerProps, SidebarResizeHandleProps, TooltipProps } from '@neofl
 import {
   CheckIcon, ClockCounterClockwiseIcon, GearSixIcon, UserSwitchIcon, ScrollIcon, SidebarSimpleIcon, SquaresFourIcon, TrayIcon, ArrowsLeftRightIcon,
 } from '@neofloai/atoms/icons';
-import { ROLE_LABEL, companyLabel } from '@/lib/labels';
+import { ROLE_LABEL, companyLabel, setCompanies, type CompanyLabel } from '@/lib/labels';
 
 export type HeaderUser = ShellUser;
 export interface ShellUser { name: string; email: string; role: string; companyCode: string | null }
@@ -86,7 +86,8 @@ function Rail({ user, dockProps, resizeHandleProps, resizeTooltipProps }: { user
 
 const profileScope = (p: ShellUser) => `${ROLE_LABEL[p.role]} · ${p.companyCode ? companyLabel(p.companyCode) : 'Group'}`;
 
-export default function AppShell({ user, profiles, children }: { user: ShellUser & { id: string }; profiles: (ShellUser & { id: string })[]; children: React.ReactNode }) {
+export default function AppShell({ user, profiles, companies, children }: { user: ShellUser & { id: string }; profiles: (ShellUser & { id: string })[]; companies: CompanyLabel[]; children: React.ReactNode }) {
+  setCompanies(companies); // before any page renders, so every picker and label knows companies added in Settings
   const sidebar = useSidebarToggle();
   const controller = user.role === 'CONTROLLER';
   const [switching, setSwitching] = React.useState<string | null>(null);

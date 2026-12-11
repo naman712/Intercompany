@@ -2,13 +2,15 @@ import { prisma } from '@/lib/server/db';
 import { apiError, HttpError, requireUser } from '@/lib/server/auth';
 import { audit } from '@/lib/server/audit';
 import { encrypt } from '@/lib/server/crypto';
-import { getLoanMap, getParams, setSetting } from '@/lib/server/config';
+import { addedCompanies, getCompanies, getLoanMap, getParams, setSetting, type AddedCompany } from '@/lib/server/config';
+import { chatStore } from '@/lib/server/chatStore';
 import { NORMALISATION_RULES } from '@/lib/types';
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     await requireUser(['CONTROLLER']);
+    const shortNames = new Map((await getCompanies()).map((c) => [c.code, c.shortName]));
     const [users, resp, companies, coa, pairs, conns, params, loanMap] = await Promise.all([
       prisma.user.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, email: true, role: true, companyCode: true, active: true, lockedUntil: true, mustChangePw: true } }),
       prisma.uploadResponsibility.findMany(), prisma.company.findMany({ orderBy: { sortOrder: 'asc' } }), prisma.coaMapping.findMany({ orderBy: { account: 'asc' } }),
@@ -16,7 +18,7 @@ export async function GET() {
     ]);
     return Response.json({
       users, resp, coa, pairs, params, loanMap, rules: NORMALISATION_RULES,
-      companies: companies.map((c) => ({ ...c, patterns: JSON.parse(c.patterns), lookalikes: JSON.parse(c.lookalikes) })),
+      companies: companies.map((c) => ({ ...c, shortName: shortNames.get(c.code) ?? c.country, patterns: JSON.parse(c.patterns), lookalikes: JSON.parse(c.lookalikes) })),
       connections: conns.map(({ secretEnc, ...c }) => ({ ...c, datasets: JSON.parse(c.datasets), secretMasked: secretEnc ? '••••••••••••' : '' })),
     });
   } catch (e) { return apiError(e); }
@@ -48,6 +50,24 @@ export async function PUT(req: Request) {
           await prisma.uploadResponsibility.upsert({ where: { companyCode: r.companyCode }, create: r, update: r });
         }
         await audit(u.email, 'SETTINGS_CHANGE', 'uploadResponsibility', undefined, data);
+        break;
+      }
+      case 'addCompany': {
+        const c = data as AddedCompany;
+        const clean: AddedCompany = {
+          code: String(c.code ?? '').trim(), name: String(c.name ?? '').trim(), shortName: String(c.shortName ?? '').trim(), country: String(c.country ?? '').trim(),
+          currency: String(c.currency ?? '').trim().toUpperCase(), fyVariant: c.fyVariant || 'Calendar (Jan-Dec)',
+          tpCode: String(c.tpCode ?? '').trim() || String(c.code ?? '').trim(), icCustomerNo: String(c.icCustomerNo ?? '').trim(), icVendorNo: String(c.icVendorNo ?? '').trim(),
+        };
+        if (!/^[A-Za-z0-9]{2,10}$/.test(clean.code)) throw new HttpError(400, 'Company code: 2–10 letters or digits');
+        if (!clean.name) throw new HttpError(400, 'Enter the company name');
+        if (!clean.shortName) throw new HttpError(400, 'Enter a short name, e.g. Germany');
+        if (!clean.country) throw new HttpError(400, 'Enter the country');
+        if (!/^[A-Z]{3}$/.test(clean.currency)) throw new HttpError(400, 'Local currency: a 3-letter code, e.g. EUR');
+        if ((await getCompanies()).some((x) => x.code === clean.code)) throw new HttpError(400, `Company ${clean.code} already exists`);
+        await chatStore().setMeta('addedCompanies', [...(await addedCompanies()), clean]);
+        await getCompanies(); // adds it to this server's database now
+        await audit(u.email, 'COMPANY_ADD', `company ${clean.code}`, undefined, clean);
         break;
       }
       case 'company': {

@@ -2,12 +2,12 @@ import { redirect } from 'next/navigation';
 import { prisma } from '@/lib/server/db';
 import { canSeePair, currentUser } from '@/lib/server/auth';
 import { latestRun } from '@/lib/server/runner';
-import { COMPANIES } from '@/lib/labels';
+import { getCompanies } from '@/lib/server/config';
 
 /** /pair without companies: open the pair with the most to fix (for this user, and this reason if given). */
 export default async function Page({ searchParams }: { searchParams: Record<string, string | undefined> }) {
   const u = (await currentUser())!;
-  const codes = COMPANIES.map((c) => c.code);
+  const codes = (await getCompanies()).map((c) => c.code);
   const pairs = codes.flatMap((x, i) => codes.slice(i + 1).map((y) => [x, y] as const)).filter(([x, y]) => canSeePair(u, x, y));
   let best = pairs.find(([x, y]) => u.companyCode && (x === u.companyCode || y === u.companyCode)) ?? pairs[0];
   const run = await latestRun();

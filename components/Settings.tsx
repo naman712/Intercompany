@@ -1,8 +1,9 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { Badge, Button, Card, Input, Select, Spinner, Table, Tabs, api, td, th } from './ui';
-import { COMPANIES, ROLE_LABEL, companyLabel } from '@/lib/labels';
+import { COMPANIES, ROLE_LABEL, companyLabel, setCompanies } from '@/lib/labels';
 import { fmtDate, fmtDateTime } from '@/lib/format';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -29,7 +30,7 @@ export default function Settings() {
       ]} />
       {msg && <div className={clsx('rounded-md px-3 py-2 text-sm', msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{msg.text}</div>}
       {tab === 'users' && <Users d={d} save={save} />}
-      {tab === 'companies' && <Companies d={d} save={save} />}
+      {tab === 'companies' && <Companies key={d.companies.length} d={d} save={save} />}
       {tab === 'coa' && <Coa d={d} save={save} />}
       {tab === 'params' && <><Params d={d} save={save} /><AutoReminders /></>}
       {tab === 'norm' && <Norm d={d} save={save} />}
@@ -80,24 +81,45 @@ function Users({ d, save }: any) {
   );
 }
 
+const FY = ['Calendar (Jan-Dec)', 'Apr-Mar', 'Jul-Jun'].map((x) => ({ value: x, label: x }));
+const NEW_COMPANY = { code: '', name: '', shortName: '', country: '', currency: '', fyVariant: 'Calendar (Jan-Dec)', tpCode: '', icCustomerNo: '', icVendorNo: '' };
+
 function Companies({ d, save }: any) {
+  const router = useRouter();
   const [cs, setCs] = useState<any[]>(d.companies);
+  const [adding, setAdding] = useState<any>(null);
   const set = (i: number, patch: any) => setCs((x) => x.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  async function add() {
+    const r = await save('addCompany', adding, `Company ${adding.code} – ${adding.name} added. Load its data in the Data Inbox, then run the reconciliation.`);
+    if (!r) return; // the error is shown above
+    setCompanies([...COMPANIES, { code: adding.code.trim(), short: adding.shortName.trim(), currency: adding.currency.trim().toUpperCase() }]);
+    setAdding(null);
+    router.refresh();
+  }
   return (
     <div className="flex flex-col gap-3">
+      <div className="flex justify-end">{!adding && <Button size="sm" onClick={() => setAdding({ ...NEW_COMPANY })}>+ Add customer</Button>}</div>
+      {adding && (
+        <Card title="Add customer (new group company)" actions={<>
+          <Button size="sm" variant="secondary" onClick={() => setAdding(null)}>Cancel</Button>
+          <Button size="sm" onClick={add}>Add</Button>
+        </>}>
+          <div className="grid grid-cols-8 gap-2 text-xs">
+            {[['code', 'Company code', 1, '6000'], ['name', 'Name', 2, 'Meridian GmbH'], ['shortName', 'Short name', 1, 'Germany'], ['country', 'Country', 1, 'Germany'], ['currency', 'Local currency', 1, 'EUR'],
+              ['tpCode', 'Trading partner', 1, 'same as code'], ['icCustomerNo', 'IC customer no.', 1, '916000'], ['icVendorNo', 'IC vendor no.', 1, '816000']].map(([k, l, span, ph]) => (
+              <label key={k as string} className={span === 2 ? 'col-span-2' : ''}>{l}<Input value={adding[k as string]} placeholder={ph as string} onChange={(e) => setAdding({ ...adding, [k as string]: e.target.value })} className="block w-full" /></label>
+            ))}
+            <label>Fiscal year<Select value={adding.fyVariant} onChange={(v) => setAdding({ ...adding, fyVariant: v })} options={FY} className="block w-full" /></label>
+          </div>
+        </Card>
+      )}
       {cs.map((c, i) => (
         <Card key={c.code} title={`${c.code} – ${c.name}`} actions={<Button size="sm" onClick={() => save('company', c, `Company ${c.code} saved`)}>Save</Button>}>
           <div className="grid grid-cols-8 gap-2 text-xs">
             {[['name', 'Name', 2], ['country', 'Country', 1], ['currency', 'Local currency', 1], ['tpCode', 'Trading partner', 1], ['icCustomerNo', 'IC customer no.', 1], ['icVendorNo', 'IC vendor no.', 1]].map(([k, l, span]) => (
               <label key={k as string} className={span === 2 ? 'col-span-2' : ''}>{l}<Input value={c[k as string]} onChange={(e) => set(i, { [k as string]: e.target.value })} className="block w-full" /></label>
             ))}
-            <label>Fiscal year<Select value={c.fyVariant} onChange={(v) => set(i, { fyVariant: v })} options={['Calendar (Jan-Dec)', 'Apr-Mar', 'Jul-Jun'].map((x) => ({ value: x, label: x }))} className="block w-full" /></label>
-            {[['invoice', 'Invoice no. pattern (regex)'], ['creditNote', 'Credit note pattern'], ['recharge', 'Recharge note pattern']].map(([k, l]) => (
-              <label key={k} className="col-span-2">{l}<Input value={c.patterns[k]} onChange={(e) => set(i, { patterns: { ...c.patterns, [k]: e.target.value } })} className="block w-full font-mono" /></label>
-            ))}
-            <label className="col-span-2">Look-alike third-party vendors (vendorNo:name, …)
-              <Input value={c.lookalikes.map((l: any) => `${l.vendorNo}:${l.name}`).join(', ')} onChange={(e) => set(i, { lookalikes: e.target.value.split(',').map((s) => s.trim()).filter(Boolean).map((s) => { const [vendorNo, ...n] = s.split(':'); return { vendorNo: vendorNo.trim(), name: n.join(':').trim() }; }) })} className="block w-full" />
-            </label>
+            <label>Fiscal year<Select value={c.fyVariant} onChange={(v) => set(i, { fyVariant: v })} options={FY} className="block w-full" /></label>
           </div>
         </Card>
       ))}
