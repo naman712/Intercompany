@@ -14,6 +14,7 @@ import { BellRingingIcon, ChatCircleIcon, FunnelSimpleIcon } from '@neofloai/ato
 import { REASON_LABEL } from '@/lib/reco/model';
 import { classify, gapLabel, type Category, type Classified, type Gap } from '@/lib/reco/categories';
 import { pickShowcase } from '@/lib/reco/showcase';
+import { checkManualMatch } from '@/lib/reco/manualMatch';
 import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
 
@@ -210,8 +211,14 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   }, [items, threads, a, b, user.role, user.companyCode]);
   const talkOk = (k: string, c: ReturnType<typeof chat.get>) => k === 'ALL' || (k === 'REMINDER' ? !!c?.reminder : k === 'UNREAD' ? !!c?.unread : k === 'DISCUSSED' ? !!c?.n : !!c?.agreed);
   const talkCount = (k: string) => items.filter((it) => talkOk(k, chat.get(it.g.id))).length;
+  // Items with many lines on one side (e.g. a run of GL postings) are hard to read at a glance, so they go last.
+  const bulky = useCallback((g: any) => {
+    const n: Record<string, number> = {};
+    for (const i of g.items) { const c = data.records[i.recordId]?.companyCode; if (c) n[c] = (n[c] ?? 0) + 1; }
+    return Object.values(n).some((k) => k > 2);
+  }, [data.records]);
   // five items, each a different kind of case, pinned under any open reminders
-  const featured = useMemo(() => pickShowcase(items, a, b, data.records), [items, a, b, data.records]);
+  const featured = useMemo(() => pickShowcase(items.filter((it) => !bulky(it.g)), a, b, data.records), [items, a, b, data.records, bulky]);
   const reasons = useMemo(() => [...new Set(items.map((it) => it.g.reasonCode))].sort() as string[], [items]);
   const ql = q.trim().toLowerCase();
   const ageOk = (n: number) => age === 'ALL' || (age === '0' ? n <= 30 : age === '31' ? n > 30 && n <= 60 : age === '61' ? n > 60 && n <= 90 : n > 90);
@@ -225,6 +232,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       // Items with an open reminder come first, the most recent reminder on top.
       const rx = chat.get(x.g.id)?.reminder ?? '', ry = chat.get(y.g.id)?.reminder ?? '';
       if (rx !== ry) return ry.localeCompare(rx);
+      const bx = bulky(x.g) ? 1 : 0, by = bulky(y.g) ? 1 : 0;
+      if (bx !== by) return bx - by;
       const fx = featured.get(x.g.id)?.rank ?? 99, fy = featured.get(y.g.id)?.rank ?? 99;
       if (fx !== fy) return fx - fy;
       return Math.abs(y.g.differenceGc) - Math.abs(x.g.differenceGc) || y.age - x.age || x.g.id.localeCompare(y.g.id);
@@ -264,7 +273,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   }
   const selected = [...sel];
   const selA = selected.filter((id) => data.records[id]?.companyCode === a), selB = selected.filter((id) => data.records[id]?.companyCode === b);
-  const sumSel = (ids: string[]) => ids.reduce((s, id) => s + Math.abs(data.records[id]?.amountDc ?? 0), 0);
+  const mm = checkManualMatch(selected.map((id) => data.records[id]).filter(Boolean), a, b);
   const selectable = canAct && cat === 'UNMATCHED';
   const g0 = openG?.g;
 
@@ -276,8 +285,11 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
         </Button>
         <div className="w-56"><Input value={q} onChange={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search document or reference" /></div>
         {selectable && selected.length > 0 && <>
-          <span className="ml-2 text-xs text-slate-500">Selected: {selA.length} × {a} ({fmtAmt(sumSel(selA))}) · {selB.length} × {b} ({fmtAmt(sumSel(selB))})</span>
-          <Button size="sm" disabled={busy || !selA.length || !selB.length} onClick={() => act(() => api('/api/matches', { method: 'POST', json: { a, b, stream: data.records[selected[0]] ? (items.find((it) => it.g.items.some((i: any) => i.recordId === selected[0]))?.g.stream ?? 'TRADE') : 'TRADE', recordIds: selected, reasonCode: 'MATCHED_EXACT' } }), 'Manual match saved')}>Match selected</Button>
+          <span className="ml-2 text-xs text-slate-500">Selected: {selA.length} × {a} ({fmtAmt(mm.totalA)}) · {selB.length} × {b} ({fmtAmt(mm.totalB)})</span>
+          {selA.length > 0 && selB.length > 0 && (mm.ok
+            ? <span className="text-xs font-medium text-emerald-700">amounts agree</span>
+            : <span className="text-xs font-medium text-red-600" title={mm.reason}>{mm.currency ? `difference ${fmtAmt(mm.difference)} ${mm.currency} – must be zero to match` : 'different currencies – cannot match'}</span>)}
+          <Button size="sm" disabled={busy || !mm.ok} title={mm.ok ? undefined : mm.reason} onClick={() => act(() => api('/api/matches', { method: 'POST', json: { a, b, stream: data.records[selected[0]] ? (items.find((it) => it.g.items.some((i: any) => i.recordId === selected[0]))?.g.stream ?? 'TRADE') : 'TRADE', recordIds: selected, reasonCode: 'MATCHED_EXACT' } }), 'Manual match saved')}>Match selected</Button>
           <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Clear</Button>
         </>}
         <span className="ml-auto text-xs text-slate-500">{shown.length} item{shown.length === 1 ? '' : 's'}</span>
@@ -337,7 +349,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
             <th className={clsx(th, 'w-[32%]')}>{companyLabel(b)}</th>
           </tr></thead>
           <tbody>
-            {shown.slice(0, 400).map(({ g, cls, age: ag }, i) => {
+            {shown.slice(0, 400).map(({ g, cls }, i) => {
               const recs = g.items.map((it: any) => data.records[it.recordId]).filter(Boolean);
               const left = recs.filter((r: any) => r.companyCode === a), right = recs.filter((r: any) => r.companyCode === b);
               return (
@@ -351,11 +363,6 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                   <td className={clsx(td, 'text-center')}>
                     <div className="flex flex-wrap items-center justify-center gap-1">
                       {cat === 'UNMATCHED' ? <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
-                      {featured.has(g.id) && (
-                        <span title={`Key use case: ${featured.get(g.id)!.label}`} className="rounded-full bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-800">
-                          use case {featured.get(g.id)!.rank + 1}
-                        </span>
-                      )}
                       {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'journal entry' : 'manual'}</Badge>}
                       {(() => {
                         const c = chat.get(g.id);
@@ -374,8 +381,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                       )}
                       {chat.get(g.id)?.agreed && cat !== 'PERFECT' && <Badge color="green">verdict agreed</Badge>}
                     </div>
-                    {cat === 'UNMATCHED' && <div className="mt-0.5 text-[11px] text-slate-500">{REASON_LABEL[g.reasonCode] ?? g.reasonCode} · {ag} days</div>}
-                    {(Math.abs(g.differenceDc) >= 0.01 || Math.abs(g.differenceGc) >= 0.01) && <div className="text-[11px]">diff. <Amt v={g.differenceGc} /> USD</div>}
+                    {cat !== 'UNMATCHED' && (Math.abs(g.differenceDc) >= 0.01 || Math.abs(g.differenceGc) >= 0.01) && <div className="text-[11px]">diff. <Amt v={g.differenceGc} /> USD</div>}
                   </td>
                   <td className={td}>{right.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!right.length && <span className="px-1 text-slate-400">--</span>}</td>
                 </tr>

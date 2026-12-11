@@ -3,6 +3,7 @@ import { prisma } from '@/lib/server/db';
 import { apiError, canActOnPair, HttpError, requireUser } from '@/lib/server/auth';
 import { audit } from '@/lib/server/audit';
 import { latestRun } from '@/lib/server/runner';
+import { checkManualMatch } from '@/lib/reco/manualMatch';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
@@ -11,7 +12,9 @@ export async function POST(req: Request) {
     const body = await req.json() as { a: string; b: string; stream: string; recordIds: string[]; reasonCode?: string; note?: string };
     if (!canActOnPair(u, body.a, body.b)) throw new HttpError(403, 'You can only match records on pairs that include your company');
     const recs = await prisma.icRecord.findMany({ where: { id: { in: body.recordIds } } });
-    if (!recs.some((r) => r.companyCode === body.a) || !recs.some((r) => r.companyCode === body.b)) throw new HttpError(400, 'Select at least one record on each side');
+    if (recs.length !== new Set(body.recordIds).size) throw new HttpError(400, 'Some documents were not found');
+    const check = checkManualMatch(recs, body.a, body.b);
+    if (!check.ok) throw new HttpError(400, check.reason!);
     const run = await latestRun();
     if (!run) throw new HttpError(400, 'Run a reconciliation first');
     const items = recs.map((r) => ({ recordId: r.id, side: r.companyCode === body.a ? 'A' : 'B' }));
@@ -20,12 +23,11 @@ export async function POST(req: Request) {
     // release the records from their current groups in the latest run
     const affected = await prisma.matchItem.findMany({ where: { recordId: { in: body.recordIds }, group: { runId: run.id } }, select: { matchGroupId: true } });
     await prisma.matchGroup.updateMany({ where: { id: { in: [...new Set(affected.map((x) => x.matchGroupId))] } }, data: { status: 'REJECTED' } });
-    const sum = (side: string) => recs.filter((r) => (r.companyCode === body.a) === (side === 'A')).reduce((s, r) => s + Math.abs(r.amountDc), 0);
     const g = await prisma.matchGroup.create({
       data: {
         id: `${run.id.slice(-6)}-M-${mm.id}`, runId: run.id, companyA: body.a, companyB: body.b, stream: body.stream, ruleId: 'MANUAL', confidence: 100,
         cardinality: items.filter((i) => i.side === 'A').length > 1 && items.filter((i) => i.side === 'B').length > 1 ? 'N:M' : items.filter((i) => i.side === 'A').length > 1 ? 'N:1' : items.filter((i) => i.side === 'B').length > 1 ? '1:N' : '1:1',
-        status: 'MANUAL', currency: recs[0].docCurrency, differenceDc: Math.round((sum('A') - sum('B')) * 100) / 100, differenceGc: 0, reasonCode: reason, note: body.note ?? `Manual match by ${u.name}`, createdBy: u.email,
+        status: 'MANUAL', currency: recs[0].docCurrency, differenceDc: check.difference, differenceGc: 0, reasonCode: reason, note: body.note ?? `Manual match by ${u.name}`, createdBy: u.email,
         items: { create: recs.map((r) => ({ recordId: r.id, side: r.companyCode === body.a ? 'A' : 'B', allocatedAmountDc: r.amountDc })) },
       },
     });
