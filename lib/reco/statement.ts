@@ -233,7 +233,7 @@ export function buildExceptions(groups: MatchGroup[], dir: DirStatement[], recor
   for (const g of groups) {
     const reason = g.reasonCode;
     const zero = Math.abs(g.differenceGc) < 0.01 && Math.abs(g.differenceDc) < 0.01;
-    if (isMatchedCode(reason) || (['CONSOLIDATED_POSTING', 'SPLIT_POSTING', 'NETTED_POSTING'].includes(reason) && zero)) continue;
+    if (isMatchedCode(reason) || reason === 'MATCHED_WITHIN_TOLERANCE' || (['CONSOLIDATED_POSTING', 'SPLIT_POSTING', 'NETTED_POSTING'].includes(reason) && zero)) continue;
     if ((g.stream === 'LOAN' || g.stream === 'INTEREST') && zero) continue;
     const ids = g.items.map((i) => i.recordId);
     const side = OWNER_SIDE[reason] ?? 'B';

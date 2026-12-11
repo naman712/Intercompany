@@ -164,6 +164,9 @@ export class FxTable {
 
 export const r2 = (x: number) => Math.round(x * 100) / 100;
 
+/** Reason for a match accepted because its difference is within the exact-match tolerance. */
+export const WITHIN_TOLERANCE = 'MATCHED_WITHIN_TOLERANCE';
+
 export function addDays(iso: string, d: number): string {
   const t = Date.parse(iso + 'T00:00:00Z') + d * 86400000;
   return new Date(t).toISOString().slice(0, 10);
@@ -222,6 +225,7 @@ export const REASON_LABEL: Record<string, string> = {
   OVERPAYMENT: 'Overpayment',
   WHT_CERT_AWAITED: 'WHT – certificate awaited',
   SHORT_PAYMENT: 'Short payment',
+  MATCHED_WITHIN_TOLERANCE: 'Within exact-match tolerance',
   CASH_MATCHED: 'Cash matched',
   LOAN_MATCHED: 'Loan agrees',
   LOAN_REPAYMENT_IN_TRANSIT: 'Loan repayment in transit',
@@ -248,7 +252,7 @@ export const STATEMENT_CATEGORIES: { key: string; label: string; codes: string[]
   { key: 'TIMING', label: 'Timing – invoices not yet booked by buyer', codes: ['TIMING_CUTOFF'] },
   { key: 'CASH', label: 'Cash in transit', codes: ['CASH_IN_TRANSIT', 'LOAN_REPAYMENT_IN_TRANSIT'] },
   { key: 'WHT', label: 'Withholding tax – certificate awaited', codes: ['WHT_CERT_AWAITED', 'INTEREST_WHT'] },
-  { key: 'PRICE', label: 'Price disputes / short payments', codes: ['AMT_PRICE_DISPUTE', 'SHORT_PAYMENT', 'AMT_ROUNDING', 'AMT_TRANSPOSITION', 'AMT_OTHER', 'SHORT_IN_CONSOLIDATION', 'AMOUNT_DIFF'] },
+  { key: 'PRICE', label: 'Price disputes / short payments', codes: ['AMT_PRICE_DISPUTE', 'SHORT_PAYMENT', 'AMT_ROUNDING', 'AMT_TRANSPOSITION', 'AMT_OTHER', 'SHORT_IN_CONSOLIDATION', 'AMOUNT_DIFF', 'MATCHED_WITHIN_TOLERANCE'] },
   { key: 'PARTNER', label: 'Booked to wrong partner / third-party vendor', codes: ['WRONG_TRADING_PARTNER', 'NON_IC_VENDOR', 'NO_TRADING_PARTNER'] },
   { key: 'CN', label: 'Credit notes not booked', codes: ['CN_NOT_BOOKED'] },
   { key: 'ERRORS', label: 'Duplicates, wrong currency, other errors', codes: ['DUPLICATE_POSTING', 'WRONG_CURRENCY', 'NOT_BOOKED_BY_BUYER', 'NOT_BOOKED', 'NOT_IN_SELLER_BOOKS', 'UNAPPLIED_CASH', 'OVERPAYMENT', 'SIGN_REVERSED', 'NETTED_POSTING', 'SPLIT_POSTING', 'CONSOLIDATED_POSTING'] },

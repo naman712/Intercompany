@@ -2,7 +2,7 @@ import { prisma } from '@/lib/server/db';
 import { apiError, HttpError, requireUser } from '@/lib/server/auth';
 import { audit } from '@/lib/server/audit';
 import { encrypt } from '@/lib/server/crypto';
-import { addedCompanies, getCompanies, getLoanMap, getParams, setSetting, type AddedCompany } from '@/lib/server/config';
+import { addedCompanies, getCompanies, getLoanMap, getParams, saveParams, setSetting, type AddedCompany } from '@/lib/server/config';
 import { chatStore } from '@/lib/server/chatStore';
 import { NORMALISATION_RULES } from '@/lib/types';
 export const dynamic = 'force-dynamic';
@@ -96,7 +96,7 @@ export async function PUT(req: Request) {
       }
       case 'params': {
         const before = await getParams();
-        await setSetting('recoParams', { ...before, ...data });
+        await saveParams({ ...before, ...data });
         await audit(u.email, 'SETTINGS_CHANGE', 'recoParams', before, data);
         break;
       }

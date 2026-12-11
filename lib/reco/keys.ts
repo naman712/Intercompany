@@ -118,9 +118,9 @@ export function damerauLevenshtein(a: string, b: string): number {
 }
 
 /** Amount difference sub-classification for P6. */
-export function classifyAmountDiff(seller: number, buyer: number): 'AMT_ROUNDING' | 'AMT_TRANSPOSITION' | 'AMT_PRICE_DISPUTE' | 'AMT_OTHER' {
+export function classifyAmountDiff(seller: number, buyer: number, roundingTolerance = 1): 'AMT_ROUNDING' | 'AMT_TRANSPOSITION' | 'AMT_PRICE_DISPUTE' | 'AMT_OTHER' {
   const diff = Math.round((seller - buyer) * 100);
-  if (Math.abs(diff) <= 100) return 'AMT_ROUNDING';
+  if (Math.abs(diff) <= Math.round(roundingTolerance * 100)) return 'AMT_ROUNDING';
   if (isTransposition(seller, buyer)) return 'AMT_TRANSPOSITION';
   const s = Math.abs(seller), b = Math.abs(buyer);
   if (b < s && (s - b) / s >= 0.01 && (s - b) / s <= 0.15) return 'AMT_PRICE_DISPUTE';

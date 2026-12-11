@@ -47,8 +47,20 @@ export async function getSetting<T>(key: string, fallback: T): Promise<T> {
 export async function setSetting(key: string, value: unknown) {
   await prisma.setting.upsert({ where: { key }, create: { key, value: JSON.stringify(value) }, update: { value: JSON.stringify(value) } });
 }
+/** Reconciliation parameters. With Firebase configured they live in the shared store, so every server uses the same. */
+async function storedParams(): Promise<Partial<RecoParams>> {
+  const { chatStore, usesFirestore } = await import('./chatStore'); // late import: chatStore reads settings from this module
+  if (!usesFirestore()) return getSetting<Partial<RecoParams>>('recoParams', {});
+  const shared = await chatStore().getMeta<Partial<RecoParams> | null>('recoParams', null);
+  return shared ?? getSetting<Partial<RecoParams>>('recoParams', {});
+}
+export async function saveParams(p: RecoParams) {
+  const { chatStore, usesFirestore } = await import('./chatStore');
+  await setSetting('recoParams', p);
+  if (usesFirestore()) await chatStore().setMeta('recoParams', p);
+}
 export async function getParams(): Promise<RecoParams> {
-  const p = await getSetting<Partial<RecoParams>>('recoParams', {});
+  const p = await storedParams();
   return { ...DEFAULT_PARAMS, ...p, normalisation: { ...DEFAULT_PARAMS.normalisation, ...(p.normalisation ?? {}) } };
 }
 export async function getLoanMap() {

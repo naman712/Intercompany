@@ -32,7 +32,7 @@ export default function Settings() {
       {tab === 'users' && <Users d={d} save={save} />}
       {tab === 'companies' && <Companies key={d.companies.length} d={d} save={save} />}
       {tab === 'coa' && <Coa d={d} save={save} />}
-      {tab === 'params' && <><Params d={d} save={save} /><AutoReminders /></>}
+      {tab === 'params' && <ParamsTab key={JSON.stringify(d.params)} d={d} save={save} />}
       {tab === 'norm' && <Norm d={d} save={save} />}
       {tab === 'reset' && <Reset />}
     </div>
@@ -156,65 +156,141 @@ function Coa({ d, save }: any) {
   );
 }
 
-const PARAM_FIELDS: [string, string, string][] = [
-  ['asOfDate', 'Cut-off (as-of) date', 'date'], ['exactTolerance', 'Amount tolerance – exact match (DC)', 'number'], ['roundingTolerance', 'Amount tolerance – rounding (< DC)', 'number'],
-  ['greenToleranceUsd', 'Green tolerance – USD', 'number'], ['greenTolerancePct', 'Green tolerance – share of pair turnover', 'number'], ['amountDateWindowDays', 'Date window for amount-only matches (± days)', 'number'],
-  ['comboWindowDays', 'Window for combinations (days)', 'number'], ['comboMaxDocs', 'Max documents per combination', 'number'], ['timingWindowDays', 'Timing window before cut-off (days)', 'number'],
-  ['cashInTransitBusinessDays', 'Cash in transit window (business days)', 'number'], ['bankChargeTolerance', 'Bank charge tolerance on receipts (DC)', 'number'],
+type ParamField = { key: string; label: string; hint: string; unit?: string; type?: 'date' | 'number' | 'pct' };
+const PARAM_GROUPS: { title: string; fields: ParamField[] }[] = [
+  { title: 'Period', fields: [
+    { key: 'asOfDate', label: 'Cut-off (as-of) date', hint: 'Last posting date included in the run', type: 'date' },
+    { key: 'timingWindowDays', label: 'Timing window before cut-off', hint: 'Items this close to the cut-off count as timing', unit: 'days' },
+    { key: 'cashInTransitBusinessDays', label: 'Cash in transit window', hint: 'Payments not yet received within this count as in transit', unit: 'business days' },
+  ] },
+  { title: 'Amount tolerances', fields: [
+    { key: 'exactTolerance', label: 'Exact match', hint: 'Largest difference still treated as exact', unit: 'doc ccy' },
+    { key: 'roundingTolerance', label: 'Rounding', hint: 'Differences below this are rounding', unit: 'doc ccy' },
+    { key: 'bankChargeTolerance', label: 'Bank charges on receipts', hint: 'Short receipts up to this are bank charges', unit: 'doc ccy' },
+  ] },
+  { title: 'Matching windows', fields: [
+    { key: 'amountDateWindowDays', label: 'Amount-only matches', hint: 'Dates must be within this many days', unit: '± days' },
+    { key: 'comboWindowDays', label: 'Combinations', hint: 'Documents combined must fall within this span', unit: 'days' },
+    { key: 'comboMaxDocs', label: 'Max documents per combination', hint: 'Upper limit when splitting or netting', unit: 'documents' },
+  ] },
+  { title: 'Dashboard colours', fields: [
+    { key: 'greenToleranceUsd', label: 'Green up to', hint: 'A pair is green when its difference is below this…', unit: 'USD' },
+    { key: 'greenTolerancePct', label: '…or this share of pair turnover', hint: 'Whichever of the two is larger', unit: '%', type: 'pct' },
+  ] },
 ];
 
-function Params({ d, save }: any) {
-  const [p, setP] = useState<any>(d.params);
+function ParamRow({ label, hint, unit, children }: { label: string; hint?: string; unit?: string; children: React.ReactNode }) {
   return (
-    <Card title="Reconciliation parameters" actions={<Button size="sm" onClick={() => save('params', p, 'Parameters saved – used from the next run')}>Save</Button>}>
-      <div className="grid max-w-3xl grid-cols-2 gap-x-6 gap-y-2 text-sm">
-        {PARAM_FIELDS.map(([k, l, t]) => (
-          <label key={k} className="flex items-center justify-between gap-3">{l}<Input type={t} step="any" value={p[k]} onChange={(e) => setP({ ...p, [k]: t === 'number' ? Number(e.target.value) : e.target.value })} className="w-36 text-right" /></label>
+    <div className="flex items-center justify-between gap-4 border-b border-slate-100 py-2.5 last:border-0">
+      <div className="min-w-0"><div className="text-sm text-slate-800">{label}</div>{hint && <div className="text-xs text-slate-500">{hint}</div>}</div>
+      <div className="flex shrink-0 items-center gap-2">{children}<span className="w-20 text-xs text-slate-500">{unit}</span></div>
+    </div>
+  );
+}
+
+/** Both cards edit against the same cut-off date, so the reminder date follows it as you type. */
+function ParamsTab({ d, save }: any) {
+  const [p, setP] = useState<any>(d.params);
+  return <><Params d={d} p={p} setP={setP} save={save} /><AutoReminders asOfDate={p.asOfDate} savedAsOf={d.params.asOfDate} /></>;
+}
+
+function Params({ d, p, setP, save }: any) {
+  const value = (f: ParamField) => (f.type === 'pct' ? Math.round(p[f.key] * 100 * 10000) / 10000 : p[f.key]);
+  const change = (f: ParamField, v: string) => setP({ ...p, [f.key]: f.type === 'date' ? v : f.type === 'pct' ? Number(v) / 100 : Number(v) });
+  const dirty = JSON.stringify(p) !== JSON.stringify(d.params);
+  return (
+    <Card title="Reconciliation parameters" actions={<>
+      {dirty && <span className="text-xs text-amber-700">Unsaved changes</span>}
+      {dirty && <Button size="sm" variant="secondary" onClick={() => setP(d.params)}>Discard</Button>}
+      <Button size="sm" disabled={!dirty} onClick={() => save('params', p, 'Parameters saved – used from the next run')}>Save</Button>
+    </>}>
+      <div className="grid grid-cols-1 gap-x-10 gap-y-5 lg:grid-cols-2">
+        {PARAM_GROUPS.map((g) => (
+          <section key={g.title}>
+            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.title}</h3>
+            {g.fields.map((f) => (
+              <ParamRow key={f.key} label={f.label} hint={f.hint} unit={f.unit}>
+                <Input type={f.type === 'date' ? 'date' : 'number'} step="any" value={value(f)} onChange={(e) => change(f, e.target.value)} className="w-40" />
+              </ParamRow>
+            ))}
+          </section>
         ))}
-        <label className="flex items-center justify-between gap-3">India WHT rates (comma separated)<Input value={p.whtRates.join(', ')} onChange={(e) => setP({ ...p, whtRates: e.target.value.split(',').map((x) => Number(x.trim())).filter((x) => !isNaN(x)) })} className="w-36 text-right" /></label>
-        <div className="flex items-center justify-between gap-3">FX rate source<span className="text-slate-500">Closing rates table (FX_Rates of the answer key, {d.fxCount ?? 'loaded at setup'})</span></div>
+        <section>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Tax and FX</h3>
+          <ParamRow label="India WHT rates" hint="Comma separated, e.g. 0.1, 0.05" unit="rates">
+            <Input value={p.whtRates.join(', ')} onChange={(e) => setP({ ...p, whtRates: e.target.value.split(',').map((x) => Number(x.trim())).filter((x) => !isNaN(x)) })} className="w-40" />
+          </ParamRow>
+          <ParamRow label="FX rate source" hint={`Closing rates table${d.fxCount ? ` (${d.fxCount} rates)` : ''}, loaded at setup`}><span className="w-40 text-right text-sm text-slate-600">Closing rates</span></ParamRow>
+        </section>
       </div>
     </Card>
   );
 }
 
-function AutoReminders() {
+const monthEndOf = (iso: string) => { const [y, m] = iso.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
+const minusDays = (iso: string, days: number) => new Date(Date.parse(iso) - (Number(days) || 0) * 86400000).toISOString().slice(0, 10);
+
+function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: string }) {
   const [st, setSt] = useState<any>(null);
   const [form, setForm] = useState<any>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback(async () => { const s = await api<any>('/api/auto-reminders?status=1'); setSt(s); setForm(s.settings); }, []);
-  useEffect(() => { load().catch((e) => setNote({ ok: false, text: (e as Error).message })); }, [load]);
+  useEffect(() => { load().catch((e) => setNote({ ok: false, text: (e as Error).message })); }, [load, savedAsOf]);
   async function post(json: any, ok: (r: any) => string) {
     setBusy(true); setNote(null);
     try { const r = await api<any>('/api/auto-reminders', { method: 'POST', json }); setNote({ ok: true, text: ok(r) }); await load(); } catch (e) { setNote({ ok: false, text: (e as Error).message }); }
     setBusy(false);
   }
-  if (!st || !form) return note ? <div className="text-sm text-red-700">{note.text}</div> : <Spinner label="Loading auto reminders…" />;
-  const due = fmtDate(dueDate(st.monthEnd, form.daysBeforeMonthEnd));
+  if (!st || !form) return note ? <div className="mt-3 text-sm text-red-700">{note.text}</div> : <Spinner label="Loading auto reminders…" />;
+  const valid = /^\d{4}-\d{2}-\d{2}$/.test(asOfDate ?? '');
+  const monthEnd = valid ? monthEndOf(asOfDate) : st.monthEnd;
+  const period = monthEnd.slice(0, 7);
+  const due = minusDays(monthEnd, form.daysBeforeMonthEnd);
+  const sentThis = st.lastSent?.period === period ? st.lastSent : null;
+  const today = new Date().toISOString().slice(0, 10);
+  const status = !form.enabled ? { color: 'slate' as const, text: 'Switched off' }
+    : sentThis ? { color: 'green' as const, text: 'Sent for this period' }
+    : today >= due ? { color: 'amber' as const, text: 'Due – goes out at the next daily check' }
+    : { color: 'blue' as const, text: 'Scheduled' };
+  const settingsDirty = JSON.stringify(form) !== JSON.stringify(st.settings);
   return (
     <Card className="mt-3" title="Auto reminders" actions={<>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => post({ action: 'SEND_NOW' }, (r) => `Reminders sent on ${r.sent} not-matched item${r.sent === 1 ? '' : 's'}`)}>Send reminders now</Button>
-      <Button size="sm" disabled={busy} onClick={() => post({ action: 'SAVE', settings: form }, () => 'Auto reminders saved')}>Save</Button>
+      <Button size="sm" disabled={busy || !settingsDirty} onClick={() => post({ action: 'SAVE', settings: form }, () => 'Auto reminders saved')}>Save</Button>
     </>}>
-      <div className="flex max-w-3xl flex-col gap-3 text-sm">
-        <label className="flex items-center gap-2"><input type="checkbox" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
-          Send a reminder on every item still under Not matched, to both companies, before month-end</label>
-        <label className="flex items-center justify-between gap-3">Reminder cut-off – days before month end
-          <Input type="number" min={0} max={27} value={form.daysBeforeMonthEnd} onChange={(e) => setForm({ ...form, daysBeforeMonthEnd: Number(e.target.value) })} className="w-36 text-right" /></label>
-        <label className="flex items-center justify-between gap-3">Message (optional)
-          <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder="Month-end is close – please agree how to fix this item" className="w-[26rem]" /></label>
-        <div className="rounded-md bg-slate-50 px-3 py-2 text-slate-600">
-          Period ending <b>{fmtDate(st.monthEnd)}</b>: reminders go out on <b>{due}</b>{form.enabled ? '' : ' (switched off)'}.{' '}
-          {st.lastSent ? <>Last sent {fmtDateTime(st.lastSent.sentAt)} on {st.lastSent.items} item{st.lastSent.items === 1 ? '' : 's'} for {st.lastSent.period}{st.lastSent.by === 'schedule' ? ', automatically' : ` by ${st.lastSent.by}`}.</> : 'Not sent yet for any period.'}
-          <div className="mt-1 text-xs text-slate-500">Checked once a day. Each period&apos;s reminders are sent once; “Send reminders now” sends them straight away.</div>
-        </div>
-        {note && <div className={clsx('rounded-md px-3 py-2', note.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{note.text}</div>}
+      <div className="grid grid-cols-1 gap-x-10 gap-y-4 lg:grid-cols-2">
+        <section>
+          <label className="flex cursor-pointer items-start gap-3 rounded-md border border-slate-200 px-3 py-2.5">
+            <input type="checkbox" className="mt-1" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+            <span><span className="block text-sm font-medium text-slate-800">Send reminders automatically</span>
+              <span className="block text-xs text-slate-500">Every item still under Not matched gets a reminder to both companies before month-end.</span></span>
+          </label>
+          <ParamRow label="Send reminders" hint="Counted back from the last day of the cut-off month" unit="days before">
+            <Input type="number" min={0} max={27} value={form.daysBeforeMonthEnd} onChange={(e) => setForm({ ...form, daysBeforeMonthEnd: Number(e.target.value) })} className="w-40" />
+          </ParamRow>
+          <div className="pt-2">
+            <div className="mb-1 text-sm text-slate-800">Message <span className="text-xs text-slate-500">(optional)</span></div>
+            <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={`Month-end is on ${fmtDate(monthEnd)}. Please agree how to fix this item before the close.`} className="w-full" />
+          </div>
+        </section>
+        <section className="flex flex-col gap-2 rounded-lg bg-slate-50 p-4">
+          <div className="flex items-center justify-between"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">This period</span><Badge color={status.color}>{status.text}</Badge></div>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
+            <dt className="text-slate-500">Cut-off date</dt><dd className="text-slate-800">{valid ? fmtDate(asOfDate) : '—'}{asOfDate !== savedAsOf && <span className="ml-2 text-xs text-amber-700">not saved yet</span>}</dd>
+            <dt className="text-slate-500">Month end</dt><dd className="text-slate-800">{fmtDate(monthEnd)}</dd>
+            <dt className="text-slate-500">Reminders go out</dt><dd className="font-semibold text-slate-900">{fmtDate(due)}</dd>
+            <dt className="text-slate-500">Last sent</dt>
+            <dd className="text-slate-800">{sentThis ? <>{fmtDateTime(sentThis.sentAt)} · {sentThis.items} item{sentThis.items === 1 ? '' : 's'} · {sentThis.by === 'schedule' ? 'automatically' : sentThis.by}</> : 'Not sent for this period'}</dd>
+          </dl>
+          {st.lastSent && !sentThis && <div className="text-xs text-slate-500">Previously sent for {st.lastSent.period} on {fmtDateTime(st.lastSent.sentAt)} ({st.lastSent.items} items).</div>}
+          <div className="mt-auto pt-1 text-xs text-slate-500">Checked once a day; each period&apos;s reminders go out once. “Send reminders now” sends them straight away.</div>
+        </section>
       </div>
+      {note && <div className={clsx('mt-3 rounded-md px-3 py-2 text-sm', note.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{note.text}</div>}
     </Card>
   );
 }
-const dueDate = (monthEnd: string, days: number) => new Date(Date.parse(monthEnd) - (Number(days) || 0) * 86400000).toISOString().slice(0, 10);
 
 function Norm({ d, save }: any) {
   const [n, setN] = useState<any>(d.params.normalisation);

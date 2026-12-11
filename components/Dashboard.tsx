@@ -51,14 +51,10 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
   useEffect(() => { load(); }, [load]);
 
   async function run() {
-    setRunning(true);
+    setRunning(true); setErr('');
     try {
+      // the server answers once the run has finished (a few seconds)
       await api('/api/reco-run', { method: 'POST', json: { asOfDate: asOf } });
-      for (let i = 0; i < 240; i++) {
-        await new Promise((r) => setTimeout(r, 500));
-        const s = await api<{ running: boolean }>('/api/reco-run');
-        if (!s.running) break;
-      }
       await load();
     } catch (e) { setErr((e as Error).message); }
     setRunning(false);
@@ -70,7 +66,16 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
 
   if (!data) return <div className="p-10">{err ? <div className="text-red-600">{err}</div> : <Spinner label="Loading dashboard…" />}</div>;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="relative flex flex-col gap-4">
+      {running && (
+        <div role="status" aria-live="polite" className="fixed inset-0 z-50 flex items-center justify-center bg-white/60 backdrop-blur-[1px]">
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-slate-200 bg-white px-8 py-6 shadow-lg">
+            <Spinner />
+            <div className="text-sm font-semibold text-navy-800">Running reconciliation{asOf ? ` as of ${fmtDate(asOf)}` : ''}…</div>
+            <div className="text-xs text-slate-500">Matching {fmtAmt(data.docCount, 0)} documents with the current parameters. This takes a few seconds.</div>
+          </div>
+        </div>
+      )}
       {/* filter bar */}
       <div className="sticky -top-6 z-30 -mx-6 -mt-6 flex flex-wrap items-center gap-3 border-b border-slate-200 bg-white px-6 py-2.5">
         <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500">Company A

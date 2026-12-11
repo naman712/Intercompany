@@ -348,7 +348,7 @@ export function runTrade(records: IcRecord[], companies: CompanyMaster[], params
     const top = hs.filter((h) => h.level === minLv);
     if (top.length !== 1) continue;
     const s = top[0].s;
-    const cls = classifyAmountDiff(s.rec.amountDc, b.rec.amountDc);
+    const cls = classifyAmountDiff(s.rec.amountDc, b.rec.amountDc, params.roundingTolerance);
     if (cls === 'AMT_OTHER') { deferredOther.push({ s, b }); continue; }
     makeGroup([s], [b], 'P6', cls, 80);
   }

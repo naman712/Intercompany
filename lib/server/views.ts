@@ -1,10 +1,11 @@
 // Read models for the dashboard and pair pages, built from the latest run.
 import { prisma } from './db';
 import { latestRun } from './runner';
-import type { PairStatement } from '../reco/model';
+import type { CashResult, PairStatement } from '../reco/model';
+import { FxTable } from '../reco/model';
 import { TIMING_CODES } from '../reco/model';
 import type { SessionUser } from './auth';
-import { getCompanies, getParams } from './config';
+import { getCompanies, getFx, getParams } from './config';
 
 export type StreamFilter = 'ALL' | 'TRADE' | 'OPEN_ITEM' | 'CASH' | 'LOANS' | 'RECHARGE';
 const STMT_STREAMS: Record<StreamFilter, PairStatement['stream'][]> = {
@@ -13,8 +14,66 @@ const STMT_STREAMS: Record<StreamFilter, PairStatement['stream'][]> = {
 const EX_STREAMS: Record<StreamFilter, string[] | null> = {
   ALL: null, TRADE: ['TRADE'], OPEN_ITEM: ['OPEN_ITEM'], CASH: ['CASH'], LOANS: ['LOAN', 'INTEREST'], RECHARGE: ['RECHARGE'],
 };
+/** Match groups behind the match rate for each stream (open items are trade invoices). */
+const GROUP_STREAMS: Record<StreamFilter, string[]> = {
+  ALL: ['TRADE'], TRADE: ['TRADE'], OPEN_ITEM: ['TRADE'], CASH: ['CASH'], LOANS: ['LOAN', 'INTEREST'], RECHARGE: ['RECHARGE'],
+};
 const CLOSED = ['RESOLVED', 'ACCEPTED'];
-const MATCHED = new Set(['MATCHED_EXACT', 'MATCHED_REF_FORMAT', 'MATCHED_REF_IN_TEXT', 'MATCHED_REF_IN_ASSIGNMENT', 'MATCHED_PO_REFERENCE', 'MATCHED_REF_TYPO', 'MATCHED_AMOUNT_DATE', 'CONSOLIDATED_POSTING', 'SPLIT_POSTING', 'CASH_MATCHED', 'LOAN_MATCHED', 'MATCHED', 'REF_IN_TEXT', 'REF_FORMAT', 'REF_MISSING', 'SETTLEMENT', 'NETTED_POSTING', 'RESOLVED_BY_JE', 'REVERSED_BY_JE']);
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+type OpenItemBalance = { companyA: string; companyB: string; currency: string; arA: number; apB: number; diff: number };
+type ExLite = { companyA: string; companyB: string; stream: string; reasonCode: string; amountGc: number };
+
+function statementOf(A: string, B: string, stream: string, balanceA: number, balanceB: number, label: string, reasons: Record<string, number>): PairStatement {
+  const difference = r2(balanceA + balanceB);
+  const explained = r2(Object.values(reasons).reduce((s, v) => s + v, 0));
+  return {
+    companyA: A, companyB: B, stream: stream as PairStatement['stream'], balanceA: r2(balanceA), balanceB: r2(balanceB), difference,
+    lines: [{ category: stream, label, amountUsd: difference, reasons }], explained, unexplained: r2(difference - explained), fxDifferenceLc: 0,
+  };
+}
+
+/**
+ * Cash between A and B (USD at the as-of rate). Each side's balance is what it paid the other less what it has
+ * recorded as received from the other, so the difference is the cash still in transit or unapplied.
+ */
+export function cashStatement(A: string, B: string, cash: CashResult[], fx: FxTable, asOf: string): PairStatement | null {
+  const ps = cash.filter((p) => (p.payer === A && p.payee === B) || (p.payer === B && p.payee === A));
+  if (!ps.length) return null;
+  const bal: Record<string, number> = { [A]: 0, [B]: 0 };
+  const reasons: Record<string, number> = {};
+  for (const p of ps) {
+    const usd = fx.toUsd(p.netDc, p.currency, asOf);
+    if (!Number.isFinite(usd)) continue;
+    bal[p.payer] += usd;
+    if (p.reasonCode === 'CASH_MATCHED') bal[p.payee] -= usd; // received and applied
+    else reasons[p.reasonCode] = r2((reasons[p.reasonCode] ?? 0) + usd);
+  }
+  return statementOf(A, B, 'CASH', bal[A], bal[B], 'Cash paid less cash received', reasons);
+}
+
+/**
+ * Open AR / AP between A and B (USD at the as-of rate). Each side's balance is its open receivable from the other
+ * less its open payable to it. The difference shown is the payment differences on open items (short payments,
+ * overpayments, WHT awaited); invoice differences are already in the Trade view.
+ */
+export function openItemStatement(A: string, B: string, oib: OpenItemBalance[], ex: ExLite[], fx: FxTable, asOf: string): PairStatement | null {
+  const rows = oib.filter((o) => (o.companyA === A && o.companyB === B) || (o.companyA === B && o.companyB === A));
+  if (!rows.length) return null;
+  const bal: Record<string, number> = { [A]: 0, [B]: 0 };
+  for (const o of rows) {
+    const ar = fx.toUsd(o.arA, o.currency, asOf), ap = fx.toUsd(o.apB, o.currency, asOf);
+    if (!Number.isFinite(ar) || !Number.isFinite(ap)) continue;
+    bal[o.companyA] += ar; // seller's open receivable
+    bal[o.companyB] -= ap; // buyer's open payable
+  }
+  const reasons: Record<string, number> = {};
+  for (const e of ex) if (e.stream === 'OPEN_ITEM' && [e.companyA, e.companyB].sort().join() === [A, B].sort().join()) reasons[e.reasonCode] = r2((reasons[e.reasonCode] ?? 0) + e.amountGc);
+  // The open AR / AP gap as a whole equals the Trade difference; this view shows only what payments add to it.
+  const st = statementOf(A, B, 'OPEN_ITEM', bal[A], bal[B], 'Payment differences on open items', reasons);
+  return { ...st, difference: st.explained, unexplained: 0, lines: [{ ...st.lines[0], amountUsd: st.explained }] };
+}
+const MATCHED = new Set(['MATCHED_EXACT', 'MATCHED_REF_FORMAT', 'MATCHED_REF_IN_TEXT', 'MATCHED_REF_IN_ASSIGNMENT', 'MATCHED_PO_REFERENCE', 'MATCHED_REF_TYPO', 'MATCHED_AMOUNT_DATE', 'CONSOLIDATED_POSTING', 'SPLIT_POSTING', 'CASH_MATCHED', 'LOAN_MATCHED', 'MATCHED', 'REF_IN_TEXT', 'REF_FORMAT', 'REF_MISSING', 'SETTLEMENT', 'NETTED_POSTING', 'RESOLVED_BY_JE', 'REVERSED_BY_JE', 'MATCHED_WITHIN_TOLERANCE']);
 
 /** Combine statement rows (e.g. LOAN + INTEREST) for one pair. */
 export function combine(stmts: PairStatement[]): PairStatement | null {
@@ -64,13 +123,18 @@ export async function dashboard(user: SessionUser, f: { a: string; b: string; st
   const pnl = JSON.parse(run.pnl) as { a: string; b: string; income: number; expense: number; difference: number }[];
   const stats = JSON.parse(run.stats) as Record<string, number>;
   const exceptions = await prisma.exception.findMany({ where: { runId: run.id }, select: { companyA: true, companyB: true, stream: true, reasonCode: true, amountGc: true, ageDays: true, status: true } });
-  const groups = await prisma.matchGroup.findMany({ where: { runId: run.id, stream: 'TRADE' }, select: { companyA: true, companyB: true, reasonCode: true, _count: { select: { items: { where: { side: 'A' } } } } } });
+  const groups = await prisma.matchGroup.findMany({ where: { runId: run.id, stream: { in: GROUP_STREAMS[f.stream] } }, select: { companyA: true, companyB: true, reasonCode: true, _count: { select: { items: { where: { side: 'A' } } } } } });
 
   // scope for the matrix, KPIs and charts: selected pair, selected company, or everything visible
   const inScope = (x: string, y: string) => visible(x, y) && (f.a === 'ALL' || x === f.a || y === f.a) && (f.b === 'ALL' || x === f.b || y === f.b) && (f.a === 'ALL' || f.b === 'ALL' || [x, y].sort().join() === [f.a, f.b].sort().join());
   const exStreams = EX_STREAMS[f.stream];
+  const fx = new FxTable(await getFx());
+  const cash = f.stream === 'CASH' ? JSON.parse(run.cash) as CashResult[] : [];
+  const oib = f.stream === 'OPEN_ITEM' ? JSON.parse(run.openItems) as OpenItemBalance[] : [];
   const pairStmt = (x: string, y: string) => {
     const [A, B] = [x, y].sort();
+    if (f.stream === 'CASH') return cashStatement(A, B, cash, fx, run.asOfDate);
+    if (f.stream === 'OPEN_ITEM') return openItemStatement(A, B, oib, exceptions, fx, run.asOfDate);
     const st = combine(statements.filter((s) => s.companyA === A && s.companyB === B && STMT_STREAMS[f.stream].includes(s.stream)));
     return st;
   };

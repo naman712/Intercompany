@@ -1,11 +1,11 @@
 // Reconciliation orchestrator: runs every stream, builds statements and exceptions.
 import type { CompanyMaster, FxRateRow, IcRecord, RecoParams } from '../types';
 import type { MatchGroup, RecoResult } from './model';
-import { FxTable, r2 } from './model';
+import { FxTable, r2, WITHIN_TOLERANCE } from './model';
 import { runTrade } from './trade';
 import { runCash } from './cash';
 import { runLoans, runRecharges } from './gl';
-import { buildExceptions, buildStatements } from './statement';
+import { buildExceptions, buildStatements, isMatchedCode } from './statement';
 
 export * from './model';
 
@@ -17,6 +17,25 @@ export interface RunInput {
   loanMap: { holdingLoanId: string; borrowerLoanRef: string; borrower: string }[];
   /** manual matches confirmed by users: kept as-is, their records are excluded from auto-matching */
   manualGroups?: MatchGroup[];
+}
+
+/** Bookings that are wrong whatever the amount: a tolerance never turns these into matches. */
+const NEVER_TOLERATED = new Set(['WRONG_TRADING_PARTNER', 'NON_IC_VENDOR', 'NO_TRADING_PARTNER', 'WRONG_CURRENCY', 'DUPLICATE_POSTING', 'SIGN_REVERSED', 'REVERSED_BY_JE']);
+
+/**
+ * Exact-match tolerance (Settings → Reconciliation parameters): an item booked by both companies whose amounts differ
+ * by no more than the tolerance, in document currency, counts as matched – it goes under Perfectly matched and
+ * raises no exception. The small difference stays visible in the statement as "Within exact-match tolerance".
+ */
+export function applyExactTolerance(groups: MatchGroup[], tolerance: number): MatchGroup[] {
+  const tol = Number(tolerance) || 0;
+  if (tol <= 0) return groups;
+  return groups.map((g) => {
+    if (g.status === 'MANUAL' || g.status === 'REJECTED' || NEVER_TOLERATED.has(g.reasonCode) || isMatchedCode(g.reasonCode)) return g;
+    const both = g.items.some((i) => i.side === 'A') && g.items.some((i) => i.side === 'B');
+    if (!both || Math.abs(g.differenceDc) < 0.005 || Math.abs(g.differenceDc) > tol + 1e-9) return g;
+    return { ...g, reasonCode: WITHIN_TOLERANCE, note: `Difference ${g.currency} ${Math.abs(g.differenceDc).toFixed(2)} is within the exact-match tolerance (${tol}); was ${g.reasonCode.replace(/_/g, ' ').toLowerCase()}` };
+  });
 }
 
 export function runReconciliation(input: RunInput): RecoResult {
@@ -35,7 +54,7 @@ export function runReconciliation(input: RunInput): RecoResult {
   const cash = runCash(records, companies, params, fx, nextId);
   const loans = runLoans(records, { params, loanMap: input.loanMap, fx }, nextId);
   const rech = runRecharges(records, companies, params, fx, nextId);
-  const groups: MatchGroup[] = [...manual, ...trade.groups, ...cash.groups, ...loans.groups, ...rech.groups];
+  const groups: MatchGroup[] = applyExactTolerance([...manual, ...trade.groups, ...cash.groups, ...loans.groups, ...rech.groups], params.exactTolerance);
 
   const st = buildStatements(input.records, groups, cash.results, companies, params, fx);
   const exceptions = buildExceptions(groups, st.dir, input.records, params, nextEx);

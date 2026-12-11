@@ -2,6 +2,7 @@
 import { prisma } from './db';
 import { audit } from './audit';
 import { getCompanies, getFx, getLoanMap, getParams } from './config';
+import type { RecoParams } from '../types';
 import { loadAllRecords } from './records';
 import { runReconciliation, pnlByPair, type MatchGroup } from '../reco';
 import { readAnswerKey } from '../answerKey';
@@ -18,6 +19,7 @@ export async function startRun(startedBy: string, trigger: 'MANUAL' | 'AUTO'): P
   running = (async () => {
     try {
       await execute(run.id);
+      await publishRun(params).catch((e) => console.error('publishRun', (e as Error).message));
       return run.id;
     } catch (e) {
       console.error(e);
@@ -33,8 +35,8 @@ export async function startRun(startedBy: string, trigger: 'MANUAL' | 'AUTO'): P
 export function isRunning() { return running !== null; }
 
 /** Start a run (or join the one in progress) and wait for it to finish. */
-export async function runAndWait(startedBy: string): Promise<string> {
-  await startRun(startedBy, 'AUTO');
+export async function runAndWait(startedBy: string, trigger: 'MANUAL' | 'AUTO' = 'AUTO'): Promise<string> {
+  await startRun(startedBy, trigger);
   const p = running;
   return p ? await p : (await latestRun())?.id ?? '';
 }
@@ -113,6 +115,36 @@ async function execute(runId: string) {
   await audit('system', 'RECO_RUN', runId, undefined, res.stats);
 }
 
+const localLatest = () => prisma.recoRun.findFirst({ where: { status: 'DONE' }, orderBy: { startedAt: 'desc' } });
+
+/** Fingerprint of the parameters a run used, so instances can tell whether their results are current. */
+const fingerprint = (params: string | RecoParams) => JSON.stringify(typeof params === 'string' ? JSON.parse(params) : params);
+
+/** After a run, tell the other server instances which parameters the latest results use. */
+async function publishRun(params: RecoParams) {
+  const { chatStore, usesFirestore } = await import('./chatStore');
+  if (usesFirestore()) await chatStore().setMeta('latestRun', { params: fingerprint(params), at: new Date().toISOString() });
+}
+
+let lastCheck = 0;
+/**
+ * The latest finished run. On Vercel each server instance has its own database; when a run with other parameters
+ * finished on another instance, this one re-runs with them first so every page shows the same results.
+ */
 export async function latestRun() {
-  return prisma.recoRun.findFirst({ where: { status: 'DONE' }, orderBy: { startedAt: 'desc' } });
+  const run = await localLatest();
+  if (Date.now() - lastCheck < 10_000) return run;
+  lastCheck = Date.now();
+  try {
+    const { chatStore, usesFirestore } = await import('./chatStore');
+    if (!usesFirestore()) return run;
+    const shared = await chatStore().getMeta<{ params: string; at: string } | null>('latestRun', null);
+    if (!shared || (run && fingerprint(run.parameters) === shared.params)) return run;
+    if (fingerprint(await getParams()) !== shared.params) return run; // parameters changed since; wait for the next run
+    await runAndWait('system');
+    return localLatest();
+  } catch (e) {
+    console.error('latestRun: could not check other instances', (e as Error).message);
+    return run;
+  }
 }

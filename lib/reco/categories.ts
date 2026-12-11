@@ -34,6 +34,7 @@ export function classify(g: GroupLike, a: string, companyOf: (recordId: string) 
   if (!both) return { category: 'UNMATCHED', gap: sideA.length ? 'ONLY_A' : 'ONLY_B', sideA, sideB };
   if (WRONG.has(g.reasonCode)) return { category: 'UNMATCHED', gap: 'WRONG_BOOKING', sideA, sideB };
   if (diff < 0.005 && (EXACT.has(g.reasonCode) || g.status === 'MANUAL')) return { category: 'PERFECT', sideA, sideB };
+  if (g.reasonCode === 'MATCHED_WITHIN_TOLERANCE') return { category: 'PERFECT', sideA, sideB }; // difference within the exact-match tolerance
   if (Math.abs(g.differenceGc) <= SUGGEST_TOLERANCE_USD && (LOOSE.has(g.reasonCode) || EXACT.has(g.reasonCode) || g.reasonCode.startsWith('AMT_'))) return { category: 'SUGGESTED', sideA, sideB };
   return { category: 'UNMATCHED', gap: 'AMOUNT', sideA, sideB };
 }
