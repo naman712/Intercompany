@@ -32,7 +32,7 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
   const a = isSpec ? user.companyCode! : sp.get('a') ?? 'ALL';
   const b = sp.get('b') ?? 'ALL';
   const stream = sp.get('stream') ?? 'ALL';
-  const view = sp.get('view') ?? 'USD';
+  const view = 'USD'; // amounts are always shown in group currency (USD)
   const mode = sp.get('mode') ?? 'BS';
   const [data, setData] = useState<Data | null>(null);
   const [err, setErr] = useState('');
@@ -89,9 +89,6 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
         </label>
         <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500">Stream
           <Select value={stream} onChange={(v) => setQ({ stream: v })} options={STREAMS} />
-        </label>
-        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500">Currency
-          <Select value={view} onChange={(v) => setQ({ view: v })} options={[{ value: 'USD', label: 'Group (USD)' }, { value: 'DC', label: 'Document currency' }]} />
         </label>
         <div className="ml-auto flex items-center gap-3">
           {data.run && <span className="text-xs text-slate-500">Last run {fmtDateTime(data.run.finishedAt)} · as of {fmtDate(data.run.asOfDate)} · {data.run.durationMs} ms</span>}

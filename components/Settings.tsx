@@ -216,18 +216,16 @@ function Params({ d, p, setP, save }: any) {
           </section>
         ))}
         <section>
-          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Tax and FX</h3>
+          <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Tax</h3>
           <ParamRow label="India WHT rates" hint="Comma separated, e.g. 0.1, 0.05" unit="rates">
             <Input value={p.whtRates.join(', ')} onChange={(e) => setP({ ...p, whtRates: e.target.value.split(',').map((x) => Number(x.trim())).filter((x) => !isNaN(x)) })} className="w-40" />
           </ParamRow>
-          <ParamRow label="FX rate source" hint={`Closing rates table${d.fxCount ? ` (${d.fxCount} rates)` : ''}, loaded at setup`}><span className="w-40 text-right text-sm text-slate-600">Closing rates</span></ParamRow>
         </section>
       </div>
     </Card>
   );
 }
 
-const monthEndOf = (iso: string) => { const [y, m] = iso.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 const minusDays = (iso: string, days: number) => new Date(Date.parse(iso) - (Number(days) || 0) * 86400000).toISOString().slice(0, 10);
 
 function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: string }) {
@@ -244,9 +242,9 @@ function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: s
   }
   if (!st || !form) return note ? <div className="mt-3 text-sm text-red-700">{note.text}</div> : <Spinner label="Loading auto reminders…" />;
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(asOfDate ?? '');
-  const monthEnd = valid ? monthEndOf(asOfDate) : st.monthEnd;
-  const period = monthEnd.slice(0, 7);
-  const due = minusDays(monthEnd, form.daysBeforeMonthEnd);
+  const cutoff = valid ? asOfDate : st.cutoff;
+  const period = cutoff; // each cut-off date is its own round of reminders
+  const due = minusDays(cutoff, form.daysBeforeMonthEnd);
   const sentThis = st.lastSent?.period === period ? st.lastSent : null;
   const today = new Date().toISOString().slice(0, 10);
   const status = !form.enabled ? { color: 'slate' as const, text: 'Switched off' }
@@ -264,26 +262,25 @@ function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: s
           <label className="flex cursor-pointer items-start gap-3 rounded-md border border-slate-200 px-3 py-2.5">
             <input type="checkbox" className="mt-1" checked={form.enabled} onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
             <span><span className="block text-sm font-medium text-slate-800">Send reminders automatically</span>
-              <span className="block text-xs text-slate-500">Every item still under Not matched gets a reminder to both companies before month-end.</span></span>
+              <span className="block text-xs text-slate-500">Every item still under Not matched gets a reminder to both companies before the cut-off.</span></span>
           </label>
-          <ParamRow label="Send reminders" hint="Counted back from the last day of the cut-off month" unit="days before">
+          <ParamRow label="Send reminders" hint="Counted back from the cut-off (as-of) date" unit="days before">
             <Input type="number" min={0} max={27} value={form.daysBeforeMonthEnd} onChange={(e) => setForm({ ...form, daysBeforeMonthEnd: Number(e.target.value) })} className="w-40" />
           </ParamRow>
           <div className="pt-2">
             <div className="mb-1 text-sm text-slate-800">Message <span className="text-xs text-slate-500">(optional)</span></div>
-            <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={`Month-end is on ${fmtDate(monthEnd)}. Please agree how to fix this item before the close.`} className="w-full" />
+            <Input value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} placeholder={`The cut-off is on ${fmtDate(cutoff)}. Please agree how to fix this item before then.`} className="w-full" />
           </div>
         </section>
         <section className="flex flex-col gap-2 rounded-lg bg-slate-50 p-4">
           <div className="flex items-center justify-between"><span className="text-xs font-semibold uppercase tracking-wide text-slate-500">This period</span><Badge color={status.color}>{status.text}</Badge></div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
-            <dt className="text-slate-500">Cut-off date</dt><dd className="text-slate-800">{valid ? fmtDate(asOfDate) : '—'}{asOfDate !== savedAsOf && <span className="ml-2 text-xs text-amber-700">not saved yet</span>}</dd>
-            <dt className="text-slate-500">Month end</dt><dd className="text-slate-800">{fmtDate(monthEnd)}</dd>
+            <dt className="text-slate-500">Cut-off date</dt><dd className="text-slate-800">{fmtDate(cutoff)}{asOfDate !== savedAsOf && <span className="ml-2 text-xs text-amber-700">not saved yet</span>}</dd>
             <dt className="text-slate-500">Reminders go out</dt><dd className="font-semibold text-slate-900">{fmtDate(due)}</dd>
             <dt className="text-slate-500">Last sent</dt>
             <dd className="text-slate-800">{sentThis ? <>{fmtDateTime(sentThis.sentAt)} · {sentThis.items} item{sentThis.items === 1 ? '' : 's'} · {sentThis.by === 'schedule' ? 'automatically' : sentThis.by}</> : 'Not sent for this period'}</dd>
           </dl>
-          {st.lastSent && !sentThis && <div className="text-xs text-slate-500">Previously sent for {st.lastSent.period} on {fmtDateTime(st.lastSent.sentAt)} ({st.lastSent.items} items).</div>}
+          {st.lastSent && !sentThis && <div className="text-xs text-slate-500">Previously sent for the {/^\d{4}-\d{2}-\d{2}$/.test(st.lastSent.period) ? fmtDate(st.lastSent.period) : st.lastSent.period} cut-off on {fmtDateTime(st.lastSent.sentAt)} ({st.lastSent.items} items).</div>}
           <div className="mt-auto pt-1 text-xs text-slate-500">Checked once a day; each period&apos;s reminders go out once. “Send reminders now” sends them straight away.</div>
         </section>
       </div>

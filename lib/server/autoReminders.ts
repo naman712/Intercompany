@@ -1,4 +1,4 @@
-// Automatic reminders: a set number of days before the end of the reconciliation month, every item still under
+// Automatic reminders: a set number of days before the reconciliation cut-off date, every item still under
 // "Not matched" gets a reminder to both companies, once per period. Settings and the "sent" marker live in the chat
 // store so that every server instance sees the same.
 import { prisma } from './db';
@@ -21,17 +21,18 @@ export async function autoReminderSettings(): Promise<AutoReminderSettings> {
 }
 export async function saveAutoReminderSettings(s: AutoReminderSettings) {
   const days = Math.round(Number(s.daysBeforeMonthEnd));
-  if (!Number.isFinite(days) || days < 0 || days > 27) throw new Error('Days before month end must be between 0 and 27');
+  if (!Number.isFinite(days) || days < 0 || days > 27) throw new Error('Days before the cut-off must be between 0 and 27');
   await chatStore().setMeta('autoReminderSettings', { enabled: !!s.enabled, daysBeforeMonthEnd: days, note: String(s.note ?? '').slice(0, 500) });
 }
 
-/** The reminder date for the month of the as-of date: its last day minus the set number of days (YYYY-MM-DD). */
-export function reminderDate(asOfDate: string, daysBeforeMonthEnd: number): { period: string; date: string; monthEnd: string } {
-  const [y, m] = asOfDate.split('-').map(Number);
-  const end = new Date(Date.UTC(y, m, 0)); // day 0 of the next month = last day of this one
-  const due = new Date(end.getTime() - daysBeforeMonthEnd * 86400000);
-  const iso = (d: Date) => d.toISOString().slice(0, 10);
-  return { period: `${y}-${String(m).padStart(2, '0')}`, date: iso(due), monthEnd: iso(end) };
+/**
+ * When the reminders go out: the set number of days before the cut-off (as-of) date. Each cut-off date is its own
+ * period, so moving the cut-off starts a new round of reminders. (The setting keeps its stored name
+ * daysBeforeMonthEnd for compatibility; it now counts back from the cut-off.)
+ */
+export function reminderDate(asOfDate: string, daysBeforeCutoff: number): { period: string; date: string; cutoff: string } {
+  const due = new Date(Date.parse(`${asOfDate}T00:00:00Z`) - (Number(daysBeforeCutoff) || 0) * 86400000);
+  return { period: asOfDate, date: due.toISOString().slice(0, 10), cutoff: asOfDate };
 }
 
 export async function autoReminderStatus() {
@@ -71,7 +72,7 @@ export async function runAutoReminders(opts: { force?: boolean; by: string }) {
     if (st.sentThisPeriod) return { sent: 0, skipped: `Already sent for ${st.period}` };
   }
   const pairs = await openItems();
-  const body = st.settings.note.trim() || `Month-end is on ${st.monthEnd}. Please agree how to fix this item before the close.`;
+  const body = st.settings.note.trim() || `The cut-off is on ${st.cutoff}. Please agree how to fix this item before then.`;
   let sent = 0;
   for (const p of pairs) {
     if (!p.items.length) continue;
