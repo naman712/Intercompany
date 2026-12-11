@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@neofloai/atoms": "github:neofloai/atoms#semver:^4.6.1",
+    "@opentelemetry/api": "^1.10.0",
     "@prisma/client": "^5.22.0",
     "@tanstack/react-table": "^8.20.5",
     "clsx": "^2.1.1",
