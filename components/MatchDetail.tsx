@@ -61,6 +61,8 @@ type Check = { label: string; ok: boolean | null; detail: React.ReactNode };
 function buildChecks(left: any[], right: any[], a: string, b: string, g: any): Check[] {
   if (!left.length || !right.length) {
     const missing = !left.length ? a : b;
+    // a duplicate: the other company's document is already matched to the first booking, so it is not shown again
+    if (g.reasonCode === 'DUPLICATE_POSTING') return [{ label: 'Counterpart', ok: false, detail: `${companyLabel(missing)}’s document is already matched to the first booking (see Perfectly matched). This second booking has no counterpart.` }];
     return [{ label: 'Counterpart', ok: false, detail: `No matching document found in ${companyLabel(missing)}’s books.` }];
   }
   const checks: Check[] = [];
@@ -201,7 +203,7 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
   const fixes: { kind: JeKind; label: string; company: string }[] = cls.category !== 'UNMATCHED' ? []
     : cls.gap === 'ONLY_A' || cls.gap === 'ONLY_B' ? [{ kind: 'MISSING', label: `Create entry in ${companyLabel(missingIn)}`, company: missingIn }]
     : cls.gap === 'AMOUNT' ? [{ kind: 'DIFFERENCE', label: 'Post difference entry', company: '' }, { kind: 'REVERSAL', label: 'Reverse and re-post', company: '' }]
-    : [{ kind: 'REVERSAL', label: 'Reverse and re-post', company: '' }];
+    : [{ kind: 'REVERSAL', label: g.reasonCode === 'DUPLICATE_POSTING' ? 'Reverse the duplicate' : 'Reverse and re-post', company: '' }];
   // Each company posts only in its own books: the buttons offer only the fixes the logged-in specialist can post.
   const own = user.role === 'SPECIALIST' && (user.companyCode === a || user.companyCode === b) ? user.companyCode! : null;
   const ownHasDocs = !!own && recs.some((r: any) => r.companyCode === own);

@@ -187,7 +187,8 @@ export function runRecharges(records: IcRecord[], companies: CompanyMaster[], pa
   for (const b of freeB()) {
     if (b.account !== '255000') continue;
     const p = payers.find((x) => x.groupId && x.ben === b.ben && x.payer === b.tp && x.ccy === b.ccy && x.cents === b.cents && hit(b, x));
-    if (p) { const g = mkGroup([p], [b], 'R3', 'DUPLICATE_POSTING', 90, `Recharge ${p.no} booked twice`); p.dup = true; void g; }
+    // the recharge is already matched to the first booking: the duplicate item holds only the second booking
+    if (p) { mkGroup([], [b], 'R3', 'DUPLICATE_POSTING', 90, `Recharge ${p.no} booked twice – already matched to the first booking`); p.benIds.push(b.rec.id); p.dup = true; }
   }
   // R4: sign reversed; R5: amount difference; R6: wrong currency
   for (const p of freeP()) {

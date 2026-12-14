@@ -332,7 +332,9 @@ export function runTrade(records: IcRecord[], companies: CompanyMaster[], params
     const hs = hitsFor(b, b.vendorCompany).filter((h) => h.level <= LV_TAIL && h.s.groupId && h.s.ccy === b.ccy && h.s.cents === b.cents);
     const dupe = hs.find((h) => { const g = groups.find((x) => x.id === h.s.groupId); return g && g.cardinality === '1:1'; });
     if (dupe) {
-      const g = makeGroup([dupe.s], [b], 'P9', 'DUPLICATE_POSTING', 90, `Second booking of ${dupe.s.inv} by ${b.buyer}`);
+      // The seller's invoice is already matched to the first booking, so it is not repeated here: the duplicate item
+      // holds only the buyer's second booking (it is linked to the invoice through dupGroupId for the classification).
+      const g = makeGroup([], [b], 'P9', 'DUPLICATE_POSTING', 90, `Second booking of ${dupe.s.inv} by ${b.buyer} – the invoice is already matched to the first booking`);
       dupe.s.dupGroupId = g.id;
       sellerOverride.set(dupe.s.idx, 'DUPLICATE_POSTING');
     }

@@ -31,7 +31,7 @@ export function classify(g: GroupLike, a: string, companyOf: (recordId: string) 
   const both = sideA.length > 0 && sideB.length > 0;
 
   if (g.reasonCode === 'REVERSED_BY_JE') return { category: 'PERFECT', sideA, sideB };
-  if (!both) return { category: 'UNMATCHED', gap: sideA.length ? 'ONLY_A' : 'ONLY_B', sideA, sideB };
+  if (!both) return { category: 'UNMATCHED', gap: WRONG.has(g.reasonCode) ? 'WRONG_BOOKING' : sideA.length ? 'ONLY_A' : 'ONLY_B', sideA, sideB };
   if (WRONG.has(g.reasonCode)) return { category: 'UNMATCHED', gap: 'WRONG_BOOKING', sideA, sideB };
   if (diff < 0.005 && (EXACT.has(g.reasonCode) || g.status === 'MANUAL')) return { category: 'PERFECT', sideA, sideB };
   if (g.reasonCode === 'MATCHED_WITHIN_TOLERANCE') return { category: 'PERFECT', sideA, sideB }; // difference within the exact-match tolerance
