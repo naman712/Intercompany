@@ -8,6 +8,7 @@ import { Amt, Badge, Button, Card, Empty, Input, Select, Spinner, Table, Tabs, a
 import { Statement } from './Dashboard';
 import { COMPANIES, companyLabel, STREAM_LABEL } from '@/lib/labels';
 import { MatchDialog } from './MatchDetail';
+import { SourceDocDialog } from './SourceDoc';
 import { JournalTable } from './JournalForm';
 import { threadsFor, verdictState, type Thread } from './Discussion';
 import { ArrowDownIcon, ArrowUpIcon, ArrowsDownUpIcon, BellRingingIcon, ChatCircleIcon, FunnelSimpleIcon } from '@neofloai/atoms/icons';
@@ -570,16 +571,27 @@ function JournalList({ entries, records, user, onChange }: { entries: any[]; rec
 }
 
 function OpenItems({ data, a, b }: { data: any; a: string; b: string }) {
+  const [open, setOpen] = useState<any>(null);
   const side = (cc: string) => data.openItems.filter((r: any) => r.companyCode === cc).sort((x: any, y: any) => (x.postingDate ?? '').localeCompare(y.postingDate ?? ''));
   const col = (cc: string) => (
     <div>
       <div className="mb-1 text-sm font-semibold text-navy-800">{companyLabel(cc)} – open AR / AP with {cc === a ? b : a}</div>
       <Table className="max-h-[600px] rounded border border-slate-200">
-        <thead><tr><th className={th}>Type</th><th className={th}>Doc</th><th className={th}>Date</th><th className={th}>Reference</th><th className={th}>Text</th><th className={clsx(th, 'text-right')}>Amount</th><th className={th}>Ccy</th></tr></thead>
-        <tbody>{side(cc).map((r: any) => <tr key={r.id}><td className={td}>{r.dataType} {r.docType}</td><td className={td}>{r.docNo}</td><td className={td}>{fmtDate(r.postingDate)}</td><td className={td}>{r.reference}</td><td className={clsx(td, 'max-w-[220px] truncate')} title={r.itemText}>{r.itemText}</td><td className={clsx(td, 'text-right')}><Amt v={shownAmount(r)} /></td><td className={td}>{r.docCurrency}</td></tr>)}</tbody>
+        <thead><tr><th className={th}>Document</th><th className={th}>Date</th><th className={th}>Reference</th><th className={th}>Text</th><th className={clsx(th, 'text-right')}>Amount</th></tr></thead>
+        <tbody>{side(cc).map((r: any) => (
+          // the full text wraps onto the next lines; clicking a row opens the document as loaded from its source file
+          <tr key={r.id} className="cursor-pointer hover:bg-slate-50" title="Show the source document" onClick={() => setOpen(r)}>
+            <td className={clsx(td, 'whitespace-nowrap')}><span className="text-slate-400">{r.dataType} {r.docType}</span> {r.docNo}</td><td className={clsx(td, 'whitespace-nowrap')}>{fmtDate(r.postingDate)}</td>
+            <td className={clsx(td, 'whitespace-nowrap')}>{r.reference}</td><td className={clsx(td, 'min-w-[100px] whitespace-normal break-words')}>{r.itemText}</td>
+            <td className={clsx(td, 'whitespace-nowrap text-right')}><Amt v={shownAmount(r)} /> <span className="text-slate-400">{r.docCurrency}</span></td>
+          </tr>
+        ))}</tbody>
       </Table>
     </div>
   );
-  return <div className="grid grid-cols-2 gap-4">{col(a)}{col(b)}</div>;
+  return <>
+    <div className="grid grid-cols-2 gap-4">{col(a)}{col(b)}</div>
+    <SourceDocDialog recordId={open?.id ?? null} dataType={open?.dataType} onClose={() => setOpen(null)} />
+  </>;
 }
 
