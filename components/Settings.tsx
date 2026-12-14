@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import clsx from 'clsx';
 import { Badge, Button, Card, Input, Select, Spinner, Table, Tabs, api, td, th } from './ui';
 import { COMPANIES, ROLE_LABEL, companyLabel, setCompanies } from '@/lib/labels';
-import { fmtDate, fmtDateTime } from '@/lib/format';
+import { fmtDate } from '@/lib/format';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type T = 'companies' | 'users' | 'accounting' | 'reconciliation';
@@ -264,16 +264,12 @@ function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: s
   const cutoff = valid ? asOfDate : st.cutoff;
   const period = cutoff; // each cut-off date is its own round of reminders
   const due = minusDays(cutoff, form.daysBeforeMonthEnd);
-  const sentThis = st.lastSent?.period === period ? st.lastSent : null;
-  const today = new Date().toISOString().slice(0, 10);
-  const status = !form.enabled ? { color: 'slate' as const, text: 'Switched off' }
-    : sentThis ? { color: 'green' as const, text: 'Sent for this period' }
-    : today >= due ? { color: 'amber' as const, text: 'Due – goes out at the next daily check' }
-    : { color: 'blue' as const, text: 'Scheduled' };
+  void period;
+  // demo only: the schedule is shown, but no reminder is ever sent automatically
+  const status = !form.enabled ? { color: 'slate' as const, text: 'Switched off' } : { color: 'blue' as const, text: 'Scheduled' };
   const settingsDirty = JSON.stringify(form) !== JSON.stringify(st.settings);
   return (
     <Card className="mt-3" title="Reminders" actions={<>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => post({ action: 'SEND_NOW' }, (r) => `Reminders sent on ${r.sent} not-matched item${r.sent === 1 ? '' : 's'}`)}>Send reminders now</Button>
       <Button size="sm" disabled={busy || !settingsDirty} onClick={() => post({ action: 'SAVE', settings: form }, () => 'Auto reminders saved')}>Save</Button>
     </>}>
       <div className="grid grid-cols-1 gap-x-10 gap-y-4 lg:grid-cols-2">
@@ -296,11 +292,8 @@ function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: s
           <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-sm">
             <dt className="text-slate-500">Cut-off date</dt><dd className="text-slate-800">{fmtDate(cutoff)}{asOfDate !== savedAsOf && <span className="ml-2 text-xs text-amber-700">not saved yet</span>}</dd>
             <dt className="text-slate-500">Reminders go out</dt><dd className="font-semibold text-slate-900">{fmtDate(due)}</dd>
-            <dt className="text-slate-500">Last sent</dt>
-            <dd className="text-slate-800">{sentThis ? <>{fmtDateTime(sentThis.sentAt)} · {sentThis.items} item{sentThis.items === 1 ? '' : 's'} · {sentThis.by === 'schedule' ? 'automatically' : sentThis.by}</> : 'Not sent for this period'}</dd>
           </dl>
-          {st.lastSent && !sentThis && <div className="text-xs text-slate-500">Previously sent for the {/^\d{4}-\d{2}-\d{2}$/.test(st.lastSent.period) ? fmtDate(st.lastSent.period) : st.lastSent.period} cut-off on {fmtDateTime(st.lastSent.sentAt)} ({st.lastSent.items} items).</div>}
-          <div className="mt-auto pt-1 text-xs text-slate-500">Checked once a day; each period&apos;s reminders go out once. “Send reminders now” sends them straight away.</div>
+          <div className="mt-auto pt-1 text-xs text-slate-500">Every item still under Not matched gets one reminder to both companies on this date.</div>
         </section>
       </div>
       {note && <div className={clsx('mt-3 rounded-md px-3 py-2 text-sm', note.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{note.text}</div>}

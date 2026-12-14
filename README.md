@@ -63,7 +63,7 @@ With Firebase configured, the **audit log** is also kept in Firestore (collectio
 
 ### Auto reminders
 
-Settings → Reconciliation parameters → **Auto reminders**. When switched on, every item still under Not matched gets a reminder to both companies a set number of days before the cut-off (as-of) date (3 by default, so 13-Nov for a 16-Nov cut-off). Vercel Cron calls `/api/auto-reminders` once a day (`vercel.json`); each cut-off date's reminders go out once. **Send reminders now** sends them straight away. Set a `CRON_SECRET` environment variable in Vercel so only Vercel's scheduler can call it.
+Settings → Reconciliation parameters → **Auto reminders**. When switched on, every item still under Not matched gets a reminder to both companies a set number of days before the cut-off (as-of) date (3 by default, so 13-Nov for a 16-Nov cut-off). In this demo the schedule is only shown: no reminder is sent automatically (there is no daily cron). The Group Controller can still send reminders by hand from any item.
 
 Settings → Reset demo also clears the chat in Firestore. Attachments are up to 4 MB, Vercel's request limit.
 
