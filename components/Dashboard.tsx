@@ -252,7 +252,8 @@ export function Statement({ stmt }: { stmt: any }) {
           {row(`Balance per ${companyLabel(stmt.companyB)}`, stmt.balanceB, `Intercompany balance in ${companyLabel(stmt.companyB)}'s books`)}
           {row('Difference (A + B)', stmt.difference, 'Should be zero when both books agree', { bold: true })}
           <tr><td colSpan={4} className="bg-slate-50 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Explained by</td></tr>
-          {stmt.lines.map((l: any) => row(l.label, l.amountUsd, Object.keys(l.reasons).length > 1 ? remark(l.reasons) : Math.abs(l.amountUsd) < 0.005 ? 'None' : '—', { indent: true, muted: Math.abs(l.amountUsd) < 0.005 }))}
+          {/* only the reasons that explain something: lines with nothing in them are left out */}
+          {stmt.lines.filter((l: any) => Math.abs(l.amountUsd) >= 0.005).map((l: any) => row(l.label, l.amountUsd, Object.keys(l.reasons).length > 1 ? remark(l.reasons) : '—', { indent: true }))}
           {row('Total explained', stmt.explained, 'Sum of the items above', { bold: true })}
           {row('Unexplained difference', stmt.unexplained, unexplained ? 'Not covered by any item – needs review' : 'Every difference is explained', { bold: true, tone: unexplained ? 'text-red-600' : 'text-emerald-700' })}
           {stmt.fxDifferenceLc ? row('Memo: FX difference on matched items', stmt.fxDifferenceLc, 'In local currency, translated at posting-date rates; for information only', { muted: false }) : null}
