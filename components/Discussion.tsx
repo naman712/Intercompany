@@ -82,8 +82,8 @@ function Message({ m, me }: { m: any; me: HeaderUser & { id?: string } }) {
 }
 
 /** Chat between the two companies about one item, their final verdicts, and the controller's reminders. */
-export function Discussion({ a, b, recordIds, threads, user, onChange }: {
-  a: string; b: string; recordIds: string[]; threads: Thread[]; user: HeaderUser & { id?: string }; onChange: () => void;
+export function Discussion({ a, b, missingIn = null, recordIds, threads, user, onChange }: {
+  a: string; b: string; missingIn?: string | null; recordIds: string[]; threads: Thread[]; user: HeaderUser & { id?: string }; onChange: () => void;
 }) {
   const mine = useMemo(() => threadsFor(threads, recordIds), [threads, recordIds]);
   const msgs = useMemo(() => mine.flatMap((t) => t.messages).sort((x, y) => String(x.createdAt).localeCompare(String(y.createdAt))), [mine]);
@@ -111,11 +111,12 @@ export function Discussion({ a, b, recordIds, threads, user, onChange }: {
 
   const actions: { value: string; label: string }[] = [
     { value: '', label: 'Choose the verdict…' },
-    ...[a, b].flatMap((c) => [
+    // a document missing in one company: that company books it – nobody reverses the side that exists
+    ...(missingIn ? [{ value: `CREATE:${missingIn}`, label: verdictText('CREATE', missingIn) }] : [a, b].flatMap((c) => [
       { value: `CREATE:${c}`, label: verdictText('CREATE', c) },
       { value: `REVERSE:${c}`, label: verdictText('REVERSE', c) },
       { value: `DIFFERENCE:${c}`, label: verdictText('DIFFERENCE', c) },
-    ]),
+    ])),
     { value: 'ACCEPT:', label: verdictText('ACCEPT', null) },
     { value: 'NO_ACTION:', label: verdictText('NO_ACTION', null) },
   ];

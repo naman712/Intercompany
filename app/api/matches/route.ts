@@ -1,9 +1,10 @@
 // Manual match / unmatch / accept / change reason. Manual decisions are stored in ManualMatch and survive re-runs.
 import { prisma } from '@/lib/server/db';
-import { apiError, canActOnPair, HttpError, requireUser } from '@/lib/server/auth';
+import { apiError, canActOnPair, HttpError, requireUser, type SessionUser } from '@/lib/server/auth';
 import { audit } from '@/lib/server/audit';
 import { latestRun } from '@/lib/server/runner';
 import { checkManualMatch } from '@/lib/reco/manualMatch';
+import { shareAction } from '@/lib/server/sharedActions';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
         items: { create: recs.map((r) => ({ recordId: r.id, side: r.companyCode === body.a ? 'A' : 'B', allocatedAmountDc: r.amountDc })) },
       },
     });
+    await shareAction(u, { type: 'MANUAL_MATCH', companyA: body.a, companyB: body.b, stream: body.stream, items, reasonCode: reason, note: body.note ?? null });
     await audit(u.email, 'MANUAL_MATCH', g.id, undefined, { records: body.recordIds, reason });
     return Response.json({ id: g.id });
   } catch (e) { return apiError(e); }
@@ -54,7 +56,7 @@ export async function PATCH(req: Request) {
 
 type GroupWithItems = NonNullable<Awaited<ReturnType<typeof prisma.matchGroup.findUnique<{ where: { id: string }; include: { items: true } }>>>>;
 
-async function applyAction(u: { email: string; name: string }, g: GroupWithItems, action: 'ACCEPT' | 'UNMATCH' | 'REASON', reasonCode?: string) {
+async function applyAction(u: SessionUser, g: GroupWithItems, action: 'ACCEPT' | 'UNMATCH' | 'REASON', reasonCode?: string) {
   const items = g.items.map((i) => ({ recordId: i.recordId, side: i.side }));
   if (action === 'UNMATCH') {
     if (!items.some((i) => i.side === 'A') || !items.some((i) => i.side === 'B')) throw new HttpError(400, 'Only items with entries on both sides can be unmatched');
@@ -66,11 +68,14 @@ async function applyAction(u: { email: string; name: string }, g: GroupWithItems
       if (!its.length) continue;
       await prisma.manualMatch.create({ data: { companyA: g.companyA, companyB: g.companyB, stream: g.stream, recordIds: JSON.stringify(its), reasonCode: side === 'A' ? 'NOT_BOOKED_BY_BUYER' : 'NOT_IN_SELLER_BOOKS', note: `Unmatched by ${u.name}`, createdBy: u.email } });
     }
+    await shareAction(u, { type: 'GROUP_ACTION', action, companyA: g.companyA, companyB: g.companyB, stream: g.stream, items, wasManual: g.ruleId === 'MANUAL', reasonCode: g.reasonCode });
     await audit(u.email, 'UNMATCH', g.id, { reason: g.reasonCode, records: items }, undefined);
   } else if (action === 'ACCEPT' || action === 'REASON') {
     const reason = action === 'REASON' && reasonCode ? reasonCode : g.reasonCode;
     await prisma.matchGroup.update({ where: { id: g.id }, data: { status: 'MANUAL', reasonCode: reason, createdBy: u.email } });
     if (g.ruleId !== 'MANUAL') await prisma.manualMatch.create({ data: { companyA: g.companyA, companyB: g.companyB, stream: g.stream, recordIds: JSON.stringify(items), reasonCode: reason, note: action === 'ACCEPT' ? `Accepted by ${u.name}` : `Reason changed by ${u.name}`, createdBy: u.email } });
+    else await prisma.manualMatch.updateMany({ where: { id: g.id.split('-M-')[1] ?? '' }, data: { reasonCode: reason } });
+    await shareAction(u, { type: 'GROUP_ACTION', action, companyA: g.companyA, companyB: g.companyB, stream: g.stream, items, wasManual: g.ruleId === 'MANUAL', reasonCode: reason });
     await audit(u.email, action === 'ACCEPT' ? 'ACCEPT_MATCH' : 'CHANGE_REASON', g.id, { reason: g.reasonCode, status: g.status }, { reason, status: 'MANUAL' });
   }
 }

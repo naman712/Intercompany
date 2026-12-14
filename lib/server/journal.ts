@@ -12,6 +12,7 @@ import { audit } from './audit';
 import { getCompanies, getFx, getParams } from './config';
 import { fromRow, upsertRecords } from './records';
 import { runAndWait } from './runner';
+import { shareAction } from './sharedActions';
 import { FxTable, r2 } from '../reco/model';
 import { normKey } from '../reco/keys';
 import type { CompanyMaster, IcRecord } from '../types';
@@ -242,8 +243,10 @@ export async function previewJournal(req: JeRequest, user: SessionUser): Promise
   return (await build(req, user, await nextDocNo(req.companyCode))).preview;
 }
 
-export async function postJournal(req: JeRequest, user: SessionUser) {
-  const docNo = await nextDocNo(req.companyCode);
+/** Post an entry. `replay`: applying an entry already posted on another server instance (no chat, audit or run). */
+export async function postJournal(req: JeRequest, user: SessionUser, opts: { replay?: boolean; docNo?: string } = {}) {
+  const docNo = opts.docNo ?? await nextDocNo(req.companyCode);
+  if (opts.replay && await prisma.journalEntry.findUnique({ where: { id: `${req.companyCode}-${docNo}` } })) return { id: `${req.companyCode}-${docNo}`, docNo, resolves: false };
   const b = await build(req, user, docNo);
   const { group, recs } = await loadCtx(req.groupId);
   const companyOf = new Map([...recs, ...b.created].map((r) => [r.id, r.companyCode]));
@@ -276,6 +279,8 @@ export async function postJournal(req: JeRequest, user: SessionUser) {
       status: 'POSTED', createdBy: user.email, createdByName: user.name,
     },
   });
+  if (opts.replay) return { id, docNo, resolves: b.preview.resolves };
+  await shareAction(user, { type: 'JE_POST', req: { ...req, groupId: undefined }, groupRecordIds: group.items.map((i) => i.recordId), companyA: group.companyA, companyB: group.companyB, docNo });
   await addEvent(user, group.companyA, group.companyB, [...b.sourceIds, ...b.created.map((r) => r.id)],
     `Manual entry ${docNo} posted in ${companyLabel(req.companyCode)}: ${b.preview.narration} (${b.preview.currency} ${Math.abs(b.preview.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })})${b.preview.resolves ? ' – item matched' : ''}`);
   await audit(user.email, 'JE_POST', id, undefined, { kind: req.kind, company: req.companyCode, amount: b.preview.amount, currency: b.preview.currency, records: b.created.map((r) => r.id) });
@@ -283,10 +288,10 @@ export async function postJournal(req: JeRequest, user: SessionUser) {
   return { id, docNo, resolves: b.preview.resolves };
 }
 
-export async function undoJournal(id: string, user: SessionUser) {
+export async function undoJournal(id: string, user: SessionUser, opts: { replay?: boolean } = {}) {
   const je = await prisma.journalEntry.findUnique({ where: { id } });
   if (!je || je.status !== 'POSTED') throw new HttpError(404, 'Manual entry not found or already undone');
-  if (user.role !== 'SPECIALIST' || user.companyCode !== je.companyCode) throw new HttpError(403, 'You can only undo entries in your own company');
+  if (!opts.replay && (user.role !== 'SPECIALIST' || user.companyCode !== je.companyCode)) throw new HttpError(403, 'You can only undo entries in your own company');
   const ids = JSON.parse(je.createdRecordIds) as string[];
   await prisma.derivedKey.deleteMany({ where: { recordId: { in: ids } } });
   await prisma.icRecord.deleteMany({ where: { id: { in: ids } } });
@@ -294,6 +299,8 @@ export async function undoJournal(id: string, user: SessionUser) {
   if (mms.length) await prisma.manualMatch.deleteMany({ where: { id: { in: mms } } });
   await prisma.ingestBatch.updateMany({ where: { source: 'JE', fileName: `Manual entry ${id.split('-')[1]}`, companyCode: je.companyCode }, data: { status: 'DELETED' } });
   await prisma.journalEntry.update({ where: { id }, data: { status: 'UNDONE', undoneBy: user.email, undoneAt: new Date() } });
+  if (opts.replay) return;
+  await shareAction(user, { type: 'JE_UNDO', id });
   await addEvent(user, je.companyA, je.companyB, JSON.parse(je.sourceRecordIds), `Manual entry ${id.split('-')[1]} undone – the item is open again`);
   await audit(user.email, 'JE_UNDO', id, { status: 'POSTED' }, { status: 'UNDONE' });
   await runAndWait(user.email);

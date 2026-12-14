@@ -7,11 +7,11 @@ import { COMPANIES, ROLE_LABEL, companyLabel, setCompanies } from '@/lib/labels'
 import { fmtDate, fmtDateTime } from '@/lib/format';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-type T = 'users' | 'companies' | 'coa' | 'params' | 'norm' | 'reset';
+type T = 'companies' | 'users' | 'accounting' | 'reconciliation';
 const CATEGORIES = ['AR_TRADE', 'AP_TRADE', 'LOAN_REC', 'LOAN_PAY', 'INT_REC', 'INT_PAY', 'ICCA_REC', 'ICCA_PAY', 'IC_REVENUE', 'IC_EXPENSE', 'INT_INCOME', 'INT_EXPENSE', 'IC_OTHER_INCOME', 'RECHARGE_EXPENSE', 'NON_IC_SUSPENSE', 'NON_IC_AP', 'OFFSET'];
 
 export default function Settings() {
-  const [tab, setTab] = useState<T>('users');
+  const [tab, setTab] = useState<T>('companies');
   const [d, setD] = useState<any>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const load = useCallback(async () => setD(await api('/api/settings')), []);
@@ -25,16 +25,14 @@ export default function Settings() {
     <div className="flex flex-col gap-3">
       <h1 className="text-xl font-semibold text-navy-800">Settings</h1>
       <Tabs<T> value={tab} onChange={(t) => { setTab(t); setMsg(null); }} tabs={[
-        { key: 'users', label: 'Users & upload responsibility' }, { key: 'companies', label: 'Company master' }, { key: 'coa', label: 'Chart of accounts' },
-        { key: 'params', label: 'Reconciliation parameters' }, { key: 'norm', label: 'Reference normalisation' }, { key: 'reset', label: 'Reset demo' },
+        { key: 'companies', label: 'Companies' }, { key: 'users', label: 'Users & roles' },
+        { key: 'accounting', label: 'Accounting rules' }, { key: 'reconciliation', label: 'Reconciliation' },
       ]} />
       {msg && <div className={clsx('rounded-md px-3 py-2 text-sm', msg.ok ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-700')}>{msg.text}</div>}
-      {tab === 'users' && <Users d={d} save={save} />}
       {tab === 'companies' && <Companies key={d.companies.length} d={d} save={save} />}
-      {tab === 'coa' && <Coa d={d} save={save} />}
-      {tab === 'params' && <ParamsTab key={JSON.stringify(d.params)} d={d} save={save} />}
-      {tab === 'norm' && <Norm d={d} save={save} />}
-      {tab === 'reset' && <Reset />}
+      {tab === 'users' && <Users d={d} save={save} />}
+      {tab === 'accounting' && <div className="flex flex-col gap-4"><Coa d={d} save={save} /><IdMapping key={JSON.stringify(d.companies)} d={d} save={save} /></div>}
+      {tab === 'reconciliation' && <ParamsTab key={JSON.stringify(d.params)} d={d} save={save} />}
     </div>
   );
 }
@@ -116,7 +114,7 @@ function Companies({ d, save }: any) {
       {cs.map((c, i) => (
         <Card key={c.code} title={`${c.code} – ${c.name}`} actions={<Button size="sm" onClick={() => save('company', c, `Company ${c.code} saved`)}>Save</Button>}>
           <div className="grid grid-cols-8 gap-2 text-xs">
-            {[['name', 'Name', 2], ['country', 'Country', 1], ['currency', 'Local currency', 1], ['tpCode', 'Trading partner', 1], ['icCustomerNo', 'IC customer no.', 1], ['icVendorNo', 'IC vendor no.', 1]].map(([k, l, span]) => (
+            {[['name', 'Name', 2], ['country', 'Country', 2], ['currency', 'Local currency', 1]].map(([k, l, span]) => (
               <label key={k as string} className={span === 2 ? 'col-span-2' : ''}>{l}<Input value={c[k as string]} onChange={(e) => set(i, { [k as string]: e.target.value })} className="block w-full" /></label>
             ))}
             <label>Fiscal year<Select value={c.fyVariant} onChange={(v) => set(i, { fyVariant: v })} options={FY} className="block w-full" /></label>
@@ -124,6 +122,27 @@ function Companies({ d, save }: any) {
         </Card>
       ))}
     </div>
+  );
+}
+
+/** Which trading-partner code, IC customer number and IC vendor number identify each company in the others' books. */
+function IdMapping({ d, save }: any) {
+  const [cs, setCs] = useState<any[]>(d.companies);
+  const set = (i: number, patch: any) => setCs((x) => x.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const changed = cs.filter((c, i) => JSON.stringify(c) !== JSON.stringify(d.companies[i]));
+  return (
+    <Card title="Trading partner ID mapping" actions={<Button size="sm" disabled={!changed.length} onClick={async () => { for (const c of changed) await save('company', c, 'ID mapping saved'); }}>Save</Button>}>
+      <p className="mb-2 text-xs text-slate-500">How each company appears in the other companies’ books. The same IC customer and vendor number is used across the group, so the partner is identified automatically.</p>
+      <Table>
+        <thead><tr>{['Company', 'Trading partner', 'IC customer no.', 'IC vendor no.'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+        <tbody>{cs.map((c, i) => (
+          <tr key={c.code}>
+            <td className={td}>{c.code} – {c.name}</td>
+            {['tpCode', 'icCustomerNo', 'icVendorNo'].map((k) => <td key={k} className={td}><Input value={c[k] ?? ''} onChange={(e) => set(i, { [k]: e.target.value })} className="w-32" /></td>)}
+          </tr>
+        ))}</tbody>
+      </Table>
+    </Card>
   );
 }
 
@@ -191,7 +210,7 @@ function ParamRow({ label, hint, unit, children }: { label: string; hint?: strin
 /** Both cards edit against the same cut-off date, so the reminder date follows it as you type. */
 function ParamsTab({ d, save }: any) {
   const [p, setP] = useState<any>(d.params);
-  return <><Params d={d} p={p} setP={setP} save={save} /><AutoReminders asOfDate={p.asOfDate} savedAsOf={d.params.asOfDate} /></>;
+  return <><Params d={d} p={p} setP={setP} save={save} /><Norm d={d} save={save} /><AutoReminders asOfDate={p.asOfDate} savedAsOf={d.params.asOfDate} /></>;
 }
 
 function Params({ d, p, setP, save }: any) {
@@ -199,7 +218,7 @@ function Params({ d, p, setP, save }: any) {
   const change = (f: ParamField, v: string) => setP({ ...p, [f.key]: f.type === 'date' ? v : f.type === 'pct' ? Number(v) / 100 : Number(v) });
   const dirty = JSON.stringify(p) !== JSON.stringify(d.params);
   return (
-    <Card title="Reconciliation parameters" actions={<>
+    <Card title="Matching & tolerances" actions={<>
       {dirty && <span className="text-xs text-amber-700">Unsaved changes</span>}
       {dirty && <Button size="sm" variant="secondary" onClick={() => setP(d.params)}>Discard</Button>}
       <Button size="sm" disabled={!dirty} onClick={() => save('params', p, 'Parameters saved – used from the next run')}>Save</Button>
@@ -253,7 +272,7 @@ function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: s
     : { color: 'blue' as const, text: 'Scheduled' };
   const settingsDirty = JSON.stringify(form) !== JSON.stringify(st.settings);
   return (
-    <Card className="mt-3" title="Auto reminders" actions={<>
+    <Card className="mt-3" title="Reminders" actions={<>
       <Button size="sm" variant="secondary" disabled={busy} onClick={() => post({ action: 'SEND_NOW' }, (r) => `Reminders sent on ${r.sent} not-matched item${r.sent === 1 ? '' : 's'}`)}>Send reminders now</Button>
       <Button size="sm" disabled={busy || !settingsDirty} onClick={() => post({ action: 'SAVE', settings: form }, () => 'Auto reminders saved')}>Save</Button>
     </>}>
@@ -292,7 +311,7 @@ function AutoReminders({ asOfDate, savedAsOf }: { asOfDate: string; savedAsOf: s
 function Norm({ d, save }: any) {
   const [n, setN] = useState<any>(d.params.normalisation);
   return (
-    <Card title="Reference normalisation rules (section 8.2)" actions={<Button size="sm" onClick={() => save('params', { normalisation: n }, 'Normalisation rules saved – re-run the reconciliation to see the effect on the match rate')}>Save</Button>}>
+    <Card className="mt-3" title="Reference rules" actions={<Button size="sm" onClick={() => save('params', { normalisation: n }, 'Normalisation rules saved – re-run the reconciliation to see the effect on the match rate')}>Save</Button>}>
       <div className="flex max-w-4xl flex-col gap-2">
         {d.rules.map((r: any) => (
           <label key={r.key} className="flex items-start gap-3 rounded-md border border-slate-200 px-3 py-2">
@@ -301,23 +320,6 @@ function Norm({ d, save }: any) {
           </label>
         ))}
       </div>
-    </Card>
-  );
-}
-
-function Reset() {
-  const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState('');
-  return (
-    <Card title="Reset demo">
-      <p className="mb-3 text-sm text-slate-600">Wipes all runs, batches, records, manual matches and exceptions, restores master data, users and settings, and reloads the seed files for all five companies.</p>
-      <Button variant="danger" disabled={busy} onClick={async () => {
-        if (!confirm('Reset all demo data?')) return;
-        setBusy(true); setMsg('');
-        try { await api('/api/reset', { method: 'POST' }); setMsg('Demo data reset and the reconciliation re-run.'); } catch (e) { setMsg((e as Error).message); }
-        setBusy(false);
-      }}>{busy ? 'Resetting…' : 'Reset demo data'}</Button>
-      {msg && <div className="mt-2 text-sm text-navy-700">{msg}</div>}
     </Card>
   );
 }

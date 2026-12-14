@@ -48,6 +48,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
   const [toast, setToast] = useState('');
   const [chatErr, setChatErr] = useState('');
   const chatVersion = useRef('');
+  const resultsKey = useRef('');
   const load = useCallback(async () => {
     try {
       // the conversations come from a separate store: if they fail, the matches still show
@@ -70,8 +71,11 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
     const check = async () => {
       if (stop || document.visibilityState !== 'visible') return;
       try {
-        const { version } = await api<any>(`/api/discussions?a=${A}&b=${B}&version=1`);
+        const [{ version }, { key }] = await Promise.all([api<any>(`/api/discussions?a=${A}&b=${B}&version=1`), api<any>('/api/reco-run?latest=1')]);
         if (!stop && version !== chatVersion.current) loadThreads();
+        // an entry posted or reversed, or a match made, by either company: reload the items at once
+        if (!stop && key && resultsKey.current && key !== resultsKey.current) load();
+        if (key) resultsKey.current = key;
       } catch { /* try again on the next tick */ }
     };
     const t = setInterval(check, 3000);
@@ -79,7 +83,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
     const onShow = () => { if (document.visibilityState === 'visible') loadThreads(); };
     window.addEventListener('focus', onShow); document.addEventListener('visibilitychange', onShow);
     return () => { stop = true; clearInterval(t); window.removeEventListener('focus', onShow); document.removeEventListener('visibilitychange', onShow); };
-  }, [A, B, loadThreads]);
+  }, [A, B, loadThreads, load]);
   const canAct = user.role === 'SPECIALIST' && (user.companyCode === A || user.companyCode === B);
 
   const items = useMemo((): Item[] => {
@@ -419,7 +423,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
           <thead><tr>
             {canBulk && !recordMode && <th className={clsx(th, 'w-8')}>{selectAll}</th>}
             <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2">{recordMode && <span className="px-1">{selectAll}</span>}{companyLabel(a)}</span>{sortBtn('A', 'Amount')}</div></th>
-            <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}{cat !== 'PERFECT' && <span className="ml-2">{sortBtn('DIFF', 'Difference')}</span>}</th>
+            <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}</th>
             <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span>{companyLabel(b)}</span>{sortBtn('B', 'Amount')}</div></th>
           </tr></thead>
           <tbody>
@@ -436,7 +440,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                   <td className={td}>{left.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!left.length && <span className="px-1 text-slate-400">--</span>}</td>
                   <td className={clsx(td, 'text-center')}>
                     <div className="flex flex-wrap items-center justify-center gap-1">
-                      {cat === 'UNMATCHED' ? <><Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge>{REASON_LABEL[g.reasonCode] && <span className="text-[11px] text-slate-500">{REASON_LABEL[g.reasonCode]}</span>}</> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
+                      {cat === 'UNMATCHED' ? <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
                       {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'manual entry' : 'manual'}</Badge>}
                       {(() => {
                         const c = chat.get(g.id);
@@ -448,6 +452,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                           </span>
                         );
                       })()}
+                      {cat === 'UNMATCHED' && REASON_LABEL[g.reasonCode] && <span className="basis-full text-center text-[11px] leading-tight text-slate-500">{REASON_LABEL[g.reasonCode]}</span>}
                       {chat.get(g.id)?.reminder && cat !== 'PERFECT' && (
                         <span title={`Reminder sent ${fmtDateTime(chat.get(g.id)!.reminder!)}`} className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
                           <BellRingingIcon size={11} />reminder

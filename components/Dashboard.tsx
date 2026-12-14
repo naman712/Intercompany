@@ -49,6 +49,17 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
     try { const d = await api<Data>(`/api/dashboard?a=${a}&b=${b}&stream=${stream}&view=${view}`); setData(d); setAsOf((x) => x || d.params.asOfDate); setErr(''); } catch (e) { setErr(String((e as Error).message)); }
   }, [a, b, stream, view]);
   useEffect(() => { load(); }, [load]);
+  // reload when the results change anywhere (a company posts an entry, makes or accepts a match)
+  useEffect(() => {
+    let key = '', stop = false;
+    const check = async () => {
+      if (stop || document.visibilityState !== 'visible') return;
+      try { const r = await api<{ key: string }>('/api/reco-run?latest=1'); if (!stop && key && r.key && r.key !== key) load(); if (r.key) key = r.key; } catch { /* next tick */ }
+    };
+    check();
+    const t = setInterval(check, 3000);
+    return () => { stop = true; clearInterval(t); };
+  }, [load]);
 
   async function run() {
     setRunning(true); setErr('');

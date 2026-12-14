@@ -116,6 +116,7 @@ async function execute(runId: string) {
 }
 
 const localLatest = () => prisma.recoRun.findFirst({ where: { status: 'DONE' }, orderBy: { startedAt: 'desc' } });
+export const localLatestRun = localLatest;
 
 /** Fingerprint of the parameters a run used, so instances can tell whether their results are current. */
 const fingerprint = (params: string | RecoParams) => JSON.stringify(typeof params === 'string' ? JSON.parse(params) : params);
@@ -132,6 +133,9 @@ let lastCheck = 0;
  * finished on another instance, this one re-runs with them first so every page shows the same results.
  */
 export async function latestRun() {
+  // matches and manual entries made on other instances: apply them and re-run, so every page shows them at once
+  const { syncSharedActions } = await import('./sharedActions');
+  if (await syncSharedActions()) { await runAndWait('system'); return localLatest(); }
   const run = await localLatest();
   if (Date.now() - lastCheck < 10_000) return run;
   lastCheck = Date.now();

@@ -206,8 +206,8 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
   const own = user.role === 'SPECIALIST' && (user.companyCode === a || user.companyCode === b) ? user.companyCode! : null;
   const ownHasDocs = !!own && recs.some((r: any) => r.companyCode === own);
   const myFixes: { kind: JeKind; label: string }[] = !own ? [] : fixes.flatMap((f) => {
-    if (f.kind === 'MISSING') return f.company === own ? [f]
-      : [{ kind: 'REVERSAL' as JeKind, label: `Reverse entry in ${companyLabel(own)}` }];
+    // a missing entry is booked by the company that lacks it; the company that has its document does not reverse it
+    if (f.kind === 'MISSING') return f.company === own ? [f] : [];
     return ownHasDocs ? [{ ...f, label: `${f.label} in ${companyLabel(own)}` }] : [];
   });
   const otherFixer = fixes.length && !myFixes.some((f) => f.kind === fixes[0].kind) ? (fixes[0].company || (own === a ? b : a)) : null;
@@ -274,7 +274,7 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
             </Stack>
           </Stack>
           <Box sx={{ width: { xs: '100%', lg: 380 }, flexShrink: 0, borderLeft: { lg: 1 }, borderColor: { lg: 'divider' }, pl: { lg: 3 } }}>
-            <Discussion a={a} b={b} recordIds={recordIds} threads={threads} user={user} onChange={onThreadsChange} />
+            <Discussion a={a} b={b} missingIn={cls.category === 'UNMATCHED' && (cls.gap === 'ONLY_A' || cls.gap === 'ONLY_B') ? missingIn : null} recordIds={recordIds} threads={threads} user={user} onChange={onThreadsChange} />
           </Box>
           </Stack>
         </DialogContent>
@@ -297,7 +297,7 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
               {cls.category === 'SUGGESTED' && <Button size="sm" disabled={actions.busy} onClick={actions.onAccept}>Accept match</Button>}
               {otherFixer && own && (
                 <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center', mr: 1 }}>
-                  {companyLabel(otherFixer)} posts the suggested fix. Agree it in the discussion.
+                  {fixes[0]?.kind === 'MISSING' ? `${companyLabel(otherFixer)} has to book the missing entry – ask them in the discussion.` : `${companyLabel(otherFixer)} posts the suggested fix. Agree it in the discussion.`}
                 </Typography>
               )}
               {myFixes.map((f, i) => (

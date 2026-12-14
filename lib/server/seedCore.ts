@@ -53,7 +53,8 @@ export async function seedMaster() {
   }
 }
 
-export async function wipeTransactional() {
+/** `keepShared`: leave the shared chat alone (replaying a reset another server instance already did). */
+export async function wipeTransactional(opts: { keepShared?: boolean } = {}) {
   await prisma.exceptionComment.deleteMany();
   await prisma.exception.deleteMany();
   await prisma.matchItem.deleteMany();
@@ -61,7 +62,7 @@ export async function wipeTransactional() {
   await prisma.recoRun.deleteMany();
   await prisma.manualMatch.deleteMany();
   await prisma.journalEntry.deleteMany();
-  await chatStore().clear();
+  if (!opts.keepShared) await chatStore().clear();
   await prisma.derivedKey.deleteMany();
   await prisma.icRecord.deleteMany();
   await prisma.ingestBatch.deleteMany();
