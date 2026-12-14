@@ -96,9 +96,9 @@ function Companies({ d, save }: any) {
   }
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex justify-end">{!adding && <Button size="sm" onClick={() => setAdding({ ...NEW_COMPANY })}>+ Add customer</Button>}</div>
+      <div className="flex justify-end">{!adding && <Button size="sm" onClick={() => setAdding({ ...NEW_COMPANY })}>+ Add company</Button>}</div>
       {adding && (
-        <Card title="Add customer (new group company)" actions={<>
+        <Card title="Add company" actions={<>
           <Button size="sm" variant="secondary" onClick={() => setAdding(null)}>Cancel</Button>
           <Button size="sm" onClick={add}>Add</Button>
         </>}>
