@@ -9,7 +9,7 @@ export function fmtDate(iso: string | null | undefined | Date): string {
   const s = iso instanceof Date ? iso.toISOString() : iso;
   const [y, m, d] = s.slice(0, 10).split('-');
   if (!y || !m || !d) return s;
-  return `${d}-${MONTHS[Number(m) - 1]}-${y}`;
+  return `${MONTHS[Number(m) - 1]} ${Number(d)}, ${y}`; // e.g. Nov 30, 2026
 }
 export function fmtDateTime(iso: string | Date | null | undefined): string {
   if (!iso) return '–';
