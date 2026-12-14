@@ -26,7 +26,16 @@ const STREAMS: { value: string; label: string; streams: string[] }[] = [
   { value: 'LOANS', label: 'Loans & interest', streams: ['LOAN', 'INTEREST'] }, { value: 'RECHARGE', label: 'Recharges', streams: ['RECHARGE'] },
 ];
 const AGES = [{ value: 'ALL', label: 'Any age' }, { value: '0', label: '0–30 days' }, { value: '31', label: '31–60 days' }, { value: '61', label: '61–90 days' }, { value: '91', label: '> 90 days' }];
-const BAND = ['bg-white', 'bg-slate-50'];
+const TH = 'sticky top-0 z-10 border-b border-slate-200 bg-white px-2 py-2.5 text-left text-xs font-medium text-slate-500 whitespace-nowrap';
+const TD = 'border-b border-slate-100 px-2 py-3 align-top text-[12.5px]';
+const DOC_NAME: Record<string, string> = {
+  'SALES:F2': 'Sales Invoice', 'SALES:G2': 'Credit Note', 'PURCHASE:RE': 'Purchase Invoice', 'PURCHASE:KR': 'Vendor Invoice', 'PURCHASE:KG': 'Vendor Credit Memo',
+  'AR:RV': 'Billing Document', 'AR:DG': 'Customer Credit Memo', 'AR:DZ': 'Customer Payment', 'AP:RE': 'Purchase Invoice', 'AP:KR': 'Vendor Invoice',
+  'AP:KG': 'Vendor Credit Memo', 'AP:KZ': 'Vendor Payment', 'GL:SA': 'GL Journal',
+};
+const docName = (r: any) => DOC_NAME[`${r.dataType}:${r.docType}`] ?? `${r.dataType} ${r.docType ?? ''}`.trim();
+const titleCase = (t: string) => t.replace(/\b([a-z])([a-z]*)/g, (w, f, rest) => (['in', 'of', 'to', 'by', 'and', 'or'].includes(w) ? w : f.toUpperCase() + rest));
+const docHead = (code: string) => `${companyLabel(code).replace(' ', ' · ')} Document`;
 type Item = { g: any; cls: Classified; age: number };
 const daysBetween = (x: string, y: string) => Math.round((Date.parse(y) - Date.parse(x)) / 86400000);
 
@@ -173,10 +182,10 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
 
       <Card>
         <Tabs<Tab> value={tab} onChange={setTab} tabs={[
-          { key: 'perfect', label: <span>Perfectly matched <Badge color="green">{counts.PERFECT}</Badge></span> },
-          { key: 'suggested', label: <span>Suggested matches <Badge color="amber">{counts.SUGGESTED}</Badge></span> },
-          { key: 'unmatched', label: <span>Not matched <Badge color={counts.UNMATCHED ? 'red' : 'green'}>{counts.UNMATCHED}</Badge></span> },
-          { key: 'journals', label: <span>Manual entries <Badge color="navy">{jes.length}</Badge></span> },
+          { key: 'perfect', label: <span>Perfectly Matched <Badge color="green">{counts.PERFECT}</Badge></span> },
+          { key: 'suggested', label: <span>Suggested Matches <Badge color="amber">{counts.SUGGESTED}</Badge></span> },
+          { key: 'unmatched', label: <span>Not Matched <Badge color={counts.UNMATCHED ? 'red' : 'green'}>{counts.UNMATCHED}</Badge></span> },
+          { key: 'journals', label: <span>Manual Entries <Badge color="navy">{jes.length}</Badge></span> },
           { key: 'openitems', label: 'Open AR / AP' },
         ]} />
         <div className="mt-3">
@@ -192,18 +201,6 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
           {tab === 'openitems' && <OpenItems data={data} a={A} b={B} />}
         </div>
       </Card>
-    </div>
-  );
-}
-
-function RecCell({ r, sel, onSel, canSel }: { r: any; sel: boolean; onSel: () => void; canSel: boolean }) {
-  return (
-    <div className={clsx('flex items-start gap-2 rounded px-1 py-0.5', sel && 'bg-sky-100')}>
-      {canSel && <input type="checkbox" checked={sel} onChange={onSel} onClick={(e) => e.stopPropagation()} className="mt-0.5" aria-label={`Select ${r.docNo}`} />}
-      <div className="flex min-w-0 flex-1 justify-between gap-2">
-        <span className="truncate font-medium text-slate-700">{r.dataType} {r.docType ?? ''} {r.docNo}</span>
-        <span className="whitespace-nowrap"><Amt v={shownAmount(r)} /> <span className="text-slate-400">{r.docCurrency}</span></span>
-      </div>
     </div>
   );
 }
@@ -368,7 +365,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
         <Button size="sm" variant={showFilters || activeFilters ? 'secondary' : 'ghost'} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
           <FunnelSimpleIcon size={14} /> Filters{activeFilters ? ` (${activeFilters})` : ''}
         </Button>
-        <div className="w-56"><Input value={q} onChange={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search document or reference" /></div>
+        <div className="w-72"><Input value={q} onChange={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search document or reference" className="w-full" /></div>
         {selectable && selected.length > 0 && <>
           <span className="ml-2 text-xs text-slate-500">Selected: {selA.length} × {a} ({fmtAmt(mm.totalA)}) · {selB.length} × {b} ({fmtAmt(mm.totalB)})</span>
           {selA.length > 0 && selB.length > 0 && (mm.ok
@@ -421,50 +418,55 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       )}
       {msg && <Alert severity="error" sx={{ mb: 1 }}>{msg}</Alert>}
       {!shown.length ? <Empty>{cat === 'UNMATCHED' && !items.length ? 'Nothing left to fix – every item in this pair is matched.' : 'No items match these filters.'}</Empty> : (
-        <Table className="max-h-[640px] rounded border border-slate-200">
+        <Table className="max-h-[640px] border-t border-slate-200">
           <thead><tr>
-            {canBulk && !recordMode && <th className={clsx(th, 'w-8')}>{selectAll}</th>}
-            <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span className="flex items-center gap-2">{recordMode && <span className="px-1">{selectAll}</span>}{companyLabel(a)}</span>{sortBtn('A', 'Amount')}</div></th>
-            <th className={clsx(th, 'w-[36%] text-center')}>{cat === 'UNMATCHED' ? 'What is wrong' : 'Match'}</th>
-            <th className={clsx(th, 'w-[32%]')}><div className="flex items-center justify-between gap-2"><span>{companyLabel(b)}</span>{sortBtn('B', 'Amount')}</div></th>
+            {canBulk && <th className={clsx(TH, 'w-8')}>{selectAll}</th>}
+            <th className={TH}>{docHead(a)}</th>
+            <th className={TH}>Date</th>
+            <th className={clsx(TH, 'text-right')}>{sortBtn('A', 'Amount (USD)')}</th>
+            <th className={TH}>Issue</th>
+            <th className={TH}>{docHead(b)}</th>
+            <th className={TH}>Date</th>
+            <th className={clsx(TH, 'text-right')}>{sortBtn('B', 'Amount (USD)')}</th>
+            <th className={clsx(TH, 'text-right')}>Difference</th>
           </tr></thead>
           <tbody>
-            {shown.slice(0, 400).map(({ g, cls }, i) => {
+            {shown.slice(0, 400).map(({ g, cls }) => {
               const recs = g.items.map((it: any) => data.records[it.recordId]).filter(Boolean);
               const left = recs.filter((r: any) => r.companyCode === a), right = recs.filter((r: any) => r.companyCode === b);
+              const c = chat.get(g.id);
+              const diff = g.differenceGc ?? 0;
+              const side = (rs: any[]) => [
+                <td key="doc" className={TD}>{rs.length ? rs.map((r: any) => <div key={r.id} className="whitespace-nowrap font-medium text-slate-800">{docName(r)} {r.docNo}</div>) : <span className="text-slate-400">—</span>}</td>,
+                <td key="date" className={clsx(TD, 'whitespace-nowrap text-slate-700')}>{rs.map((r: any) => <div key={r.id}>{fmtDate(r.postingDate)}</div>)}</td>,
+                <td key="amt" className={clsx(TD, 'whitespace-nowrap text-right tabular-nums text-slate-800')}>{rs.map((r: any) => <div key={r.id}>{fmtAmt(shownAmount({ dataType: r.dataType, amountDc: r.amountGc ?? r.amountDc }))}</div>)}</td>,
+              ];
               return (
-                <tr key={g.id} className={clsx(rowChecked(g) ? 'bg-sky-50' : BAND[i % 2], 'cursor-pointer hover:bg-slate-100')} onClick={() => setOpenG({ g, cls })} title="Show details">
-                  {canBulk && !recordMode && (
-                    <td className={clsx(td, 'w-8')} onClick={(e) => e.stopPropagation()}>
+                <tr key={g.id} className={clsx(rowChecked(g) ? 'bg-sky-50' : 'bg-white', 'cursor-pointer hover:bg-slate-50')} onClick={() => setOpenG({ g, cls })} title={cat === 'UNMATCHED' ? `${REASON_LABEL[g.reasonCode] ?? ''} – show details` : 'Show details'}>
+                  {canBulk && (
+                    <td className={clsx(TD, 'w-8')} onClick={(e) => e.stopPropagation()}>
                       <input type="checkbox" checked={rowChecked(g)} onChange={() => setRows([g], !rowChecked(g))} aria-label="Select this item" />
                     </td>
                   )}
-                  <td className={td}>{left.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!left.length && <span className="px-1 text-slate-400">--</span>}</td>
-                  <td className={clsx(td, 'text-center')}>
-                    <div className="flex flex-wrap items-center justify-center gap-1">
-                      {cat === 'UNMATCHED' ? <Badge color="red">{gapLabel(cls.gap!, a, b)}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
-                      {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'manual entry' : 'manual'}</Badge>}
-                      {(() => {
-                        const c = chat.get(g.id);
-                        if (!c || (!c.n && !c.unread)) return null;
-                        return (
-                          <span title={c.unread ? `${c.unread} unread message${c.unread === 1 ? '' : 's'}` : `${c.n} message${c.n === 1 ? '' : 's'}`}
-                            className={clsx('inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium', c.unread ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-600')}>
-                            <ChatCircleIcon size={11} />{c.unread || c.n}
-                          </span>
-                        );
-                      })()}
-                      {cat === 'UNMATCHED' && REASON_LABEL[g.reasonCode] && <span className="basis-full text-center text-[11px] leading-tight text-slate-500">{REASON_LABEL[g.reasonCode]}</span>}
-                      {chat.get(g.id)?.reminder && cat !== 'PERFECT' && (
-                        <span title={`Reminder sent ${fmtDateTime(chat.get(g.id)!.reminder!)}`} className="inline-flex items-center gap-0.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">
-                          <BellRingingIcon size={11} />reminder
+                  {side(left)}
+                  <td className={TD}>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {cat === 'UNMATCHED' ? <Badge color="red">{titleCase(gapLabel(cls.gap!, a, b))}</Badge> : <Badge color={cat === 'PERFECT' ? 'green' : 'amber'}>{REASON_LABEL[g.reasonCode] ?? g.reasonCode}</Badge>}
+                      {g.status === 'MANUAL' && <Badge color="navy">{g.reasonCode === 'RESOLVED_BY_JE' || g.reasonCode === 'REVERSED_BY_JE' ? 'Manual Entry' : 'Manual'}</Badge>}
+                      {c && (c.n || c.unread) ? (
+                        <span title={c.unread ? `${c.unread} unread message${c.unread === 1 ? '' : 's'}` : `${c.n} message${c.n === 1 ? '' : 's'}`}
+                          className={clsx('inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-medium', c.unread ? 'bg-red-600 text-white' : 'bg-slate-100 text-slate-600')}>
+                          <ChatCircleIcon size={11} />{c.unread || c.n}
                         </span>
+                      ) : null}
+                      {c?.reminder && cat !== 'PERFECT' && (
+                        <span title={`Reminder sent ${fmtDateTime(c.reminder)}`} className="inline-flex items-center rounded-full bg-amber-100 px-1.5 py-0.5 text-amber-800"><BellRingingIcon size={11} /></span>
                       )}
-                      {chat.get(g.id)?.agreed && cat !== 'PERFECT' && <Badge color="green">verdict agreed</Badge>}
+                      {c?.agreed && cat !== 'PERFECT' && <Badge color="green">Verdict Agreed</Badge>}
                     </div>
-                    {cat !== 'UNMATCHED' && (Math.abs(g.differenceDc) >= 0.01 || Math.abs(g.differenceGc) >= 0.01) && <div className="text-[11px]">diff. <Amt v={g.differenceGc} /> USD</div>}
                   </td>
-                  <td className={td}>{right.map((r: any) => <RecCell key={r.id} r={r} sel={sel.has(r.id)} onSel={() => toggle(r.id)} canSel={selectable} />)}{!right.length && <span className="px-1 text-slate-400">--</span>}</td>
+                  {side(right)}
+                  <td className={clsx(TD, 'whitespace-nowrap text-right tabular-nums', diff <= -0.005 ? 'text-red-600' : 'text-slate-800')}>{diff <= -0.005 ? `(${fmtAmt(-diff)})` : fmtAmt(Math.abs(diff) < 0.005 ? 0 : diff)}</td>
                 </tr>
               );
             })}
