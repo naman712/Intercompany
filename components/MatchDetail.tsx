@@ -205,11 +205,14 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
   // Each company posts only in its own books: the buttons offer only the fixes the logged-in specialist can post.
   const own = user.role === 'SPECIALIST' && (user.companyCode === a || user.companyCode === b) ? user.companyCode! : null;
   const ownHasDocs = !!own && recs.some((r: any) => r.companyCode === own);
-  const myFixes: { kind: JeKind; label: string }[] = !own ? [] : fixes.flatMap((f) => {
-    // a missing entry is booked by the company that lacks it; the company that has its document does not reverse it
-    if (f.kind === 'MISSING') return f.company === own ? [f] : [];
+  const myFixes: { kind: JeKind; label: string; extra?: boolean }[] = !own ? [] : fixes.flatMap((f) => {
+    // a missing entry is normally booked by the company that lacks it; the company that has the document can still
+    // reverse it (secondary option) when it booked it by mistake
+    if (f.kind === 'MISSING') return f.company === own ? [f] : [{ kind: 'REVERSAL' as JeKind, label: `Reverse entry in ${companyLabel(own)}` }];
     return ownHasDocs ? [{ ...f, label: `${f.label} in ${companyLabel(own)}` }] : [];
   });
+  // On every item, in every tab, a company can reverse its own document(s) – a secondary option, never the suggestion.
+  if (own && ownHasDocs && !myFixes.some((f) => f.kind === 'REVERSAL')) myFixes.unshift({ kind: 'REVERSAL', label: `Reverse entry in ${companyLabel(own)}`, extra: true });
   const otherFixer = fixes.length && !myFixes.some((f) => f.kind === fixes[0].kind) ? (fixes[0].company || (own === a ? b : a)) : null;
   const recordIds = g.items.map((it: any) => it.recordId);
   const agreed = verdictState(threadsFor(threads, recordIds).flatMap((t) => t.messages), a, b).agreed;
@@ -297,11 +300,11 @@ export function MatchDialog({ g, cls, records, a, b, user, asOf, actions, thread
               {cls.category === 'SUGGESTED' && <Button size="sm" disabled={actions.busy} onClick={actions.onAccept}>Accept match</Button>}
               {otherFixer && own && (
                 <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center', mr: 1 }}>
-                  {fixes[0]?.kind === 'MISSING' ? `${companyLabel(otherFixer)} has to book the missing entry – ask them in the discussion.` : `${companyLabel(otherFixer)} posts the suggested fix. Agree it in the discussion.`}
+                  {fixes[0]?.kind === 'MISSING' ? `${companyLabel(otherFixer)} should book the missing entry – ask them in the discussion. Reverse only if you booked it by mistake.` : `${companyLabel(otherFixer)} posts the suggested fix. Agree it in the discussion.`}
                 </Typography>
               )}
               {myFixes.map((f, i) => (
-                <Button key={f.kind} size="sm" variant={(agreedKind ? f.kind === agreedKind && agreed?.company === own : i === myFixes.length - 1 && !otherFixer) ? 'primary' : 'secondary'} disabled={actions.busy} onClick={() => setFix(f.kind)}>{f.label}{agreedKind === f.kind && agreed?.company === own ? ' (agreed)' : ''}</Button>
+                <Button key={f.kind} size="sm" variant={(agreedKind ? f.kind === agreedKind && agreed?.company === own : !f.extra && i === myFixes.length - 1 && !otherFixer) ? 'primary' : 'secondary'} disabled={actions.busy} onClick={() => setFix(f.kind)}>{f.label}{agreedKind === f.kind && agreed?.company === own ? ' (agreed)' : ''}</Button>
               )).reverse()}
             </Stack>
           </DialogActions>

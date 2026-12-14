@@ -111,8 +111,8 @@ export function Discussion({ a, b, missingIn = null, recordIds, threads, user, o
 
   const actions: { value: string; label: string }[] = [
     { value: '', label: 'Choose the verdict…' },
-    // a document missing in one company: that company books it – nobody reverses the side that exists
-    ...(missingIn ? [{ value: `CREATE:${missingIn}`, label: verdictText('CREATE', missingIn) }] : [a, b].flatMap((c) => [
+    // a document missing in one company: that company books it, or the other reverses it if it was booked by mistake
+    ...(missingIn ? [{ value: `CREATE:${missingIn}`, label: verdictText('CREATE', missingIn) }, { value: `REVERSE:${missingIn === a ? b : a}`, label: verdictText('REVERSE', missingIn === a ? b : a) }] : [a, b].flatMap((c) => [
       { value: `CREATE:${c}`, label: verdictText('CREATE', c) },
       { value: `REVERSE:${c}`, label: verdictText('REVERSE', c) },
       { value: `DIFFERENCE:${c}`, label: verdictText('DIFFERENCE', c) },
