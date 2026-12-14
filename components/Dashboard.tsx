@@ -9,6 +9,7 @@ import { COMPANIES, companyLabel } from '@/lib/labels';
 import { REASON_LABEL } from '@/lib/reco/model';
 import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
+import { DateInput } from './DateInput';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Data = any;
@@ -96,7 +97,7 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
           <Select value={b} onChange={(v) => setQ({ b: v })} options={bOpts} />
         </label>
         <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500">As of
-          <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} disabled={user.role !== 'CONTROLLER'} className="rounded-md border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100" />
+          <DateInput value={asOf} onChange={setAsOf} disabled={user.role !== 'CONTROLLER'} className="w-36" />
         </label>
         <label className="flex items-center gap-1.5 text-xs font-medium text-slate-500">Stream
           <Select value={stream} onChange={(v) => setQ({ stream: v })} options={STREAMS} />
@@ -111,13 +112,11 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
       {!data.run && <Card><div className="text-sm text-slate-600">No reconciliation has been run yet.{user.role === 'CONTROLLER' ? ' Click “Run reconciliation”.' : ''}</div></Card>}
 
       {data.kpis && (
-        <div className="grid grid-cols-6 gap-3">
-          <Kpi href="/inbox" title="Open the Data Inbox" label="Documents loaded" value={fmtAmt(data.kpis.documents, 0)} sub={data.docScope?.length ? `${data.docScope.map((c: string) => companyLabel(c)).join(' + ')}, all data types` : 'all companies, all data types'} />
+        <div className="grid grid-cols-4 gap-3">
           <Kpi href={excHref({ tab: 'perfect' })} title="Open the perfectly matched items" label="Seller docs matched" value={`${data.kpis.matchRate}%`} sub={`${fmtAmt(data.kpis.matchedDocs, 0)} of ${fmtAmt(data.kpis.sellerDocs, 0)} auto-matched`} tone="green" />
           <Kpi href={excHref({ tab: 'unmatched' })} title="Open the items that are not matched" label="Not matched" value={fmtAmt(data.kpis.openExceptions, 0)} tone={data.kpis.openExceptions ? 'amber' : 'green'} />
           <Kpi href={excHref({ tab: 'unmatched' })} title="Open the items behind the differences" label="Gross difference (USD)" value={fmtAmt(data.kpis.grossDifference)} sub="sum of |pair differences|" />
           <Kpi href="/runs" title="Open the run history" label="Unexplained (USD)" value={fmtAmt(data.kpis.unexplained)} tone={data.kpis.unexplained >= 1 ? 'red' : 'green'} sub={data.kpis.unexplained >= 1 ? 'includes pairs with missing data' : 'every difference explained'} />
-          <Kpi href="/inbox" title="Open the Data Inbox" label="Last data load" value={(() => { const ls = data.loadStatus.filter((x: any) => x.lastLoad).map((x: any) => x.lastLoad).sort(); return ls.length ? fmtDate(ls[ls.length - 1]) : '—'; })()} sub={(() => { const st = data.loadStatus.filter((x: any) => x.stale).map((x: any) => x.code); return st.length ? <span className="text-amber-600">⚠ {st.join(', ')} older than 2 days / missing</span> : 'all companies fresh'; })()} />
         </div>
       )}
 

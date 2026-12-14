@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { Badge, Button, Card, Input, Select, Spinner, Table, Tabs, api, td, th } from './ui';
 import { COMPANIES, ROLE_LABEL, companyLabel, setCompanies } from '@/lib/labels';
 import { fmtDate } from '@/lib/format';
+import { DateInput } from './DateInput';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type T = 'companies' | 'users' | 'accounting' | 'reconciliation';
@@ -229,7 +230,7 @@ function Params({ d, p, setP, save }: any) {
             <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">{g.title}</h3>
             {g.fields.map((f) => (
               <ParamRow key={f.key} label={f.label} hint={f.hint} unit={f.unit}>
-                <Input type={f.type === 'date' ? 'date' : 'number'} step="any" value={value(f)} onChange={(e) => change(f, e.target.value)} className="w-40" />
+                {f.type === 'date' ? <DateInput value={value(f)} onChange={(v) => change(f, v)} className="w-40" /> : <Input type="number" step="any" value={value(f)} onChange={(e) => change(f, e.target.value)} className="w-40" />}
               </ParamRow>
             ))}
           </section>

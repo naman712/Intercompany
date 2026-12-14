@@ -6,6 +6,7 @@ import { Button, Select, api } from './ui';
 import { companyLabel } from '@/lib/labels';
 import { fmtAmt } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
+import { DateInput } from './DateInput';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type JeKind = 'MISSING' | 'DIFFERENCE' | 'REVERSAL';
@@ -136,7 +137,10 @@ export function JournalForm({ kind, preferCompany, g, records, a, b, user, asOf,
           <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>Post in the books of</Typography>
           <Select value={company} onChange={setCompany} options={companyOptions} disabled={kind === 'MISSING' || busy} />
         </Box>
-        <TextField label="Posting date" type="date" value={date} onChange={(e) => setDate(e.target.value)} disabled={busy} />
+        <Box>
+          <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>Posting date</Typography>
+          <DateInput value={date} onChange={setDate} disabled={busy} className="h-10 w-40" />
+        </Box>
         {amountEditable && (
           <TextField label={`Amount (${preview?.currency ?? (kind === 'MISSING' ? theirs[0]?.docCurrency : mine[0]?.docCurrency) ?? ''})`} value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} disabled={busy} />
         )}
