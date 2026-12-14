@@ -10,6 +10,7 @@ import { REASON_LABEL } from '@/lib/reco/model';
 import { fmtAmt, fmtDate } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
 import { DateInput } from './DateInput';
+import { GlCompare } from './GlCompare';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Data = any;
@@ -137,6 +138,7 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
           <Card title="Not matched by age (days)"><AgeChart data={data.ages} onPick={(bucket) => router.push(excHref({ tab: 'unmatched', age: AGE_PARAM[bucket] ?? 'ALL' }))} /></Card>
         </div>
       </div>
+      <GlCompare defaultA={a !== 'ALL' ? a : '1000'} defaultB={b !== 'ALL' && b !== a ? b : (a === '2000' ? '1000' : '2000')} lockA={isSpec} />
       {pairSelected && <PairSummary a={a} b={b} stream={stream} view={view} />}
     </div>
   );
