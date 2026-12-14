@@ -145,7 +145,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
         </div>
       </div>
       {user.role === 'SPECIALIST' && user.companyCode !== A && user.companyCode !== B && <Alert severity="info">This pair does not include your company – view only.</Alert>}
-      {user.role === 'CONTROLLER' && <Alert severity="info">You are overseeing this pair. The two companies’ specialists agree and post the fixes; you can send them reminders from any item.</Alert>}
+      {user.role === 'CONTROLLER' && <Alert severity="info">You are overseeing this pair. The two companies’ specialists agree and post the fixes; you can accept or reject suggested matches and send reminders from any item.</Alert>}
 
       <div className="grid grid-cols-4 gap-3">
         {([
@@ -330,6 +330,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
   const visible = shown.slice(0, 400);
   const recordMode = canAct && cat === 'UNMATCHED';
   const canRemind = user.role === 'CONTROLLER' && cat !== 'PERFECT';
+  // suggested matches: the Group Controller can also accept them or mark them as not a match
+  const canDecide = canAct || (user.role === 'CONTROLLER' && cat === 'SUGGESTED');
   const canBulk = canAct || canRemind;
   const recIds = (g: any): string[] => g.items.map((i: any) => i.recordId);
   const twoSided = (g: any) => { const ids = recIds(g); return ids.some((id) => data.records[id]?.companyCode === a) && ids.some((id) => data.records[id]?.companyCode === b); };
@@ -406,8 +408,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       {picked.length > 0 && (
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded border border-navy-600/30 bg-navy-50 px-3 py-2">
           <span className="text-sm font-medium text-navy-800">{plural(picked.length, 'item')} selected</span>
-          {canAct && cat === 'SUGGESTED' && <Button size="sm" disabled={busy} onClick={() => setBulk('ACCEPT')}>Accept {picked.length}</Button>}
-          {canAct && cat !== 'UNMATCHED' && (
+          {canDecide && cat === 'SUGGESTED' && <Button size="sm" disabled={busy} onClick={() => setBulk('ACCEPT')}>Accept {picked.length}</Button>}
+          {canDecide && cat !== 'UNMATCHED' && (
             <Button size="sm" variant="secondary" disabled={busy || !unmatchable.length} onClick={() => setBulk('UNMATCH')}
               title={unmatchable.length < picked.length ? 'Items with an entry on one side only cannot be unmatched' : undefined}>
               {cat === 'SUGGESTED' ? 'Not a match' : 'Unmatch'} {unmatchable.length}
@@ -494,7 +496,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       <MatchDialog
         g={g0 ?? null} cls={openG?.cls ?? null} records={data.records} a={a} b={b} user={user} asOf={data.run.asOfDate} threads={threads} onThreadsChange={onThreadsChange}
         onClose={() => setOpenG(null)} onPosted={onToast}
-        actions={canAct && g0 ? {
+        actions={canDecide && g0 ? {
           busy,
           onUnmatch: () => act(() => api('/api/matches', { method: 'PATCH', json: { groupId: g0.id, action: 'UNMATCH' } }), cat === 'SUGGESTED' ? 'Marked as not a match – both sides moved to Not matched' : 'Unmatched'),
           onAccept: () => act(() => api('/api/matches', { method: 'PATCH', json: { groupId: g0.id, action: 'ACCEPT' } }), 'Match accepted – moved to Perfectly matched'),

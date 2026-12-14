@@ -4,6 +4,7 @@ import { apiError, canActOnPair, HttpError, requireUser, type SessionUser } from
 import { audit } from '@/lib/server/audit';
 import { latestRun } from '@/lib/server/runner';
 import { checkManualMatch } from '@/lib/reco/manualMatch';
+import { classify } from '@/lib/reco/categories';
 import { shareAction } from '@/lib/server/sharedActions';
 export const dynamic = 'force-dynamic';
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
-    const u = await requireUser(['SPECIALIST']);
+    const u = await requireUser(['SPECIALIST', 'CONTROLLER']);
     const body = await req.json() as { groupId?: string; groupIds?: string[]; action: 'ACCEPT' | 'UNMATCH' | 'REASON'; reasonCode?: string };
     // one item, or several at once from the list's multi-select
     const ids = body.groupIds?.length ? body.groupIds : body.groupId ? [body.groupId] : [];
@@ -48,7 +49,12 @@ export async function PATCH(req: Request) {
     if (ids.length > 500) throw new HttpError(400, 'Select at most 500 items at a time');
     const groups = await prisma.matchGroup.findMany({ where: { id: { in: ids } }, include: { items: true } });
     if (groups.length !== ids.length) throw new HttpError(404, 'Group not found');
-    for (const g of groups) if (!canActOnPair(u, g.companyA, g.companyB)) throw new HttpError(403, 'Not allowed on this pair');
+    if (u.role === 'CONTROLLER') {
+      // the Group Controller may decide suggested matches (accept, not a match, reason) – nothing else
+      const recs = await prisma.icRecord.findMany({ where: { id: { in: groups.flatMap((g) => g.items.map((i) => i.recordId)) } }, select: { id: true, companyCode: true } });
+      const companyOf = new Map(recs.map((r) => [r.id, r.companyCode]));
+      for (const g of groups) if (classify(g, g.companyA, (id) => companyOf.get(id)).category !== 'SUGGESTED') throw new HttpError(403, 'As Group Controller you can only accept or reject suggested matches');
+    } else for (const g of groups) if (!canActOnPair(u, g.companyA, g.companyB)) throw new HttpError(403, 'Not allowed on this pair');
     for (const g of groups) await applyAction(u, g, body.action, body.reasonCode);
     return Response.json({ ok: true, count: groups.length });
   } catch (e) { return apiError(e); }
