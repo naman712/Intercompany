@@ -28,7 +28,8 @@ const STREAMS: { value: string; label: string; streams: string[] }[] = [
   { value: 'LOANS', label: 'Loans & interest', streams: ['LOAN', 'INTEREST'] }, { value: 'RECHARGE', label: 'Recharges', streams: ['RECHARGE'] },
 ];
 const AGES = [{ value: 'ALL', label: 'Any age' }, { value: '0', label: '0–30 days' }, { value: '31', label: '31–60 days' }, { value: '61', label: '61–90 days' }, { value: '91', label: '> 90 days' }];
-const TH = 'sticky top-0 z-10 border-b border-slate-200 bg-white px-2 py-2.5 text-left text-xs font-medium text-slate-500 whitespace-nowrap';
+// frozen under the frozen tab row (its height is --ic-tabs-h); the page itself scrolls
+const TH = 'sticky top-[calc(var(--ic-tabs-h,0px)-24px)] z-10 border-b border-slate-200 bg-white px-2 py-2.5 text-left text-xs font-medium text-slate-500 whitespace-nowrap';
 const TD = 'border-b border-slate-100 px-2 py-3 align-top text-[12.5px]';
 const DOC_NAME: Record<string, string> = {
   'SALES:F2': 'Sales Invoice', 'SALES:G2': 'Credit Note', 'PURCHASE:RE': 'Purchase Invoice', 'PURCHASE:KR': 'Vendor Invoice', 'PURCHASE:KG': 'Vendor Credit Memo',
@@ -61,6 +62,15 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
   const chatVersion = useRef('');
   const resultsKey = useRef('');
   const [toolsEl, setToolsEl] = useState<HTMLDivElement | null>(null);
+  const tabsRowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = tabsRowRef.current; if (!el) return;
+    const card = el.parentElement as HTMLElement;
+    const set = () => card.style.setProperty('--ic-tabs-h', `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set); ro.observe(el);
+    return () => ro.disconnect();
+  });
   const load = useCallback(async () => {
     try {
       // the conversations come from a separate store: if they fail, the matches still show
@@ -182,8 +192,9 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
       {toast && <Alert severity="success" onClose={() => setToast('')}>{toast}</Alert>}
       {chatErr && <Alert severity="warning">Messages and reminders are unavailable right now: {chatErr}</Alert>}
 
-      <Card>
-        <div className="flex items-center gap-3">
+      <Card className="!overflow-visible">
+        {/* frozen: the tabs, Filters and search stay at the top while the list scrolls */}
+        <div ref={tabsRowRef} className="sticky -top-6 z-20 -mx-4 flex items-center gap-3 rounded-t bg-[#fafaf9] px-4">
         <div className="min-w-0 flex-1">
         <Tabs<Tab> value={tab} onChange={setTab} tabs={[
           { key: 'perfect', label: <span>Perfectly Matched <Badge color="green">{counts.PERFECT}</Badge></span> },
@@ -432,7 +443,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
       )}
       {msg && <Alert severity="error" sx={{ mb: 1 }}>{msg}</Alert>}
       {!shown.length ? <Empty>{cat === 'UNMATCHED' && !items.length ? 'Nothing left to fix – every item in this pair is matched.' : 'No items match these filters.'}</Empty> : (
-        <Table className="max-h-[640px] border-t border-slate-200">
+        <Table className="!overflow-visible border-t border-slate-200">
           <thead><tr>
             {canBulk && <th className={clsx(TH, 'w-8')}>{selectAll}</th>}
             <th className={TH}>{docHead(a)}</th>
