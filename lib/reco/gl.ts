@@ -205,8 +205,9 @@ export function runRecharges(records: IcRecord[], companies: CompanyMaster[], pa
     const pick = c.length === 1 ? c[0] : c.find((b) => textSimilar(b.rec.itemText, p.rec.itemText));
     if (pick) mkGroup([p], [pick], 'R7', 'REF_MISSING', 70);
   }
-  // R8: booked without / with the wrong trading partner
-  for (const p of freeP()) {
+  // R8 (off): booked without / with the wrong trading partner. Reconciliation is one-to-one, so a line booked to another
+  // partner shows in that partner's pair, not here.
+  if (false as boolean) for (const p of freeP()) {
     const c = freeB().filter((b) => b.ben === p.ben && (b.tp !== p.payer || b.account !== '255000') && b.ccy === p.ccy && b.cents === p.cents && (hit(b, p) || Math.abs(daysBetween(p.date, b.date)) <= params.amountDateWindowDays));
     const pick = c.find((b) => hit(b, p)) ?? (c.length === 1 ? c[0] : null);
     if (!pick) continue;

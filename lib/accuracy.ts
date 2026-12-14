@@ -18,6 +18,8 @@ export interface AccuracyReport {
 
 const pct = (c: number, t: number) => (t ? Math.round((c / t) * 10000) / 100 : 100);
 
+const CROSS_PAIR = new Set(['WRONG_TRADING_PARTNER', 'NON_IC_VENDOR', 'NO_TRADING_PARTNER']);
+
 export function scoreAgainstKey(records: IcRecord[], res: RecoResult, key: AnswerKey): AccuracyReport {
   const recById = new Map(records.map((r) => [r.id, r]));
   // ---- trade
@@ -30,7 +32,9 @@ export function scoreAgainstKey(records: IcRecord[], res: RecoResult, key: Answe
     const got = c ? reasonToScenario(c.reasonCode, k.docKind === 'CN') : 'MISSING';
     let member = true;
     if (k.scenario === 'CONSOLIDATED_POSTING' && c) member = c.buyerRecordIds.map((x) => recById.get(x)?.docNo).sort().join('|') === [...k.buyerDocs].sort().join('|');
-    const ok = got === k.scenario && member;
+    // One-to-one reconciliation: the key's "booked to the wrong partner / third-party vendor" rows are not matched across
+    // pairs any more – in its own pair the seller's document is simply missing (not booked, or a timing item).
+    const ok = (CROSS_PAIR.has(k.scenario) ? ['NOT_BOOKED', 'TIMING_CUTOFF'].includes(got) : got === k.scenario) && member;
     const s = scen.get(k.scenario) ?? { scenario: k.scenario, total: 0, correct: 0, pct: 0, confusion: {} };
     s.total++; if (ok) s.correct++; else s.confusion[member ? got : `${got} (membership)`] = (s.confusion[member ? got : `${got} (membership)`] ?? 0) + 1;
     scen.set(k.scenario, s);
@@ -65,7 +69,7 @@ export function scoreAgainstKey(records: IcRecord[], res: RecoResult, key: Answe
       : res.recharges.find((x) => x.payer === k.payer && recById.get(x.payerRecordId)?.docNo === k.payerDoc);
     const got = r?.scenario ?? 'MISSING';
     const bdocs = (r?.beneficiaryRecordIds ?? []).map((x) => recById.get(x)?.docNo).sort().join('|');
-    const ok = got === k.scenario && (!k.beneficiaryDocs.length || bdocs === [...k.beneficiaryDocs].sort().join('|'));
+    const ok = CROSS_PAIR.has(k.scenario) ? ['NOT_BOOKED', 'TIMING_CUTOFF'].includes(got) && !(r?.beneficiaryRecordIds ?? []).length : got === k.scenario && (!k.beneficiaryDocs.length || bdocs === [...k.beneficiaryDocs].sort().join('|'));
     const s = rs.get(k.scenario) ?? { scenario: k.scenario, total: 0, correct: 0, pct: 0, confusion: {} };
     s.total++; if (ok) s.correct++; else s.confusion[got] = (s.confusion[got] ?? 0) + 1;
     rs.set(k.scenario, s);

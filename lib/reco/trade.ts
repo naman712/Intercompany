@@ -6,6 +6,7 @@ import type { FxTable, MatchGroup, TradeClassification } from './model';
 import { daysBetween, r2 } from './model';
 
 type Src = 'REFERENCE' | 'ASSIGNMENT' | 'TEXT';
+const RESERVED = '__booked_to_other_partner__';
 const LV_EXACT = 1, LV_NORM = 2, LV_PREFIX = 3, LV_TAIL = 4, LV_RANGE = 5;
 
 interface SellerDoc {
@@ -227,8 +228,11 @@ export function runTrade(records: IcRecord[], companies: CompanyMaster[], params
         const top = cands.filter((c) => c.level === minLv);
         if (top.length !== 1) continue;
         const b = top[0].b;
-        const reason = b.vendorKind === 'IC' ? 'WRONG_TRADING_PARTNER' : 'NON_IC_VENDOR';
-        makeGroup([s], [b], 'P12', reason, 75, b.vendorKind === 'IC' ? `Booked by ${b.buyer} against vendor ${b.rec.vendorNo} (trading partner ${b.rec.partnerCode ?? '-'})` : `Booked by ${b.buyer} to third-party vendor ${b.rec.vendorNo} ${b.rec.vendorName ?? ''}`);
+        // One-to-one reconciliation: a pair compares only the seller's ledger for the buyer with the buyer's ledger for
+        // the seller. This buyer booked it against another partner (or a third-party vendor), so the two are NOT matched
+        // across pairs. They are only held back so no other rule pairs them by mistake, and are released before the
+        // leftovers: the seller's document is then missing in its pair, the buyer's shows in the pair it was booked to.
+        s.groupId = RESERVED; b.groupId = RESERVED;
       }
     }
   };
@@ -399,6 +403,9 @@ export function runTrade(records: IcRecord[], companies: CompanyMaster[], params
   // ---------- deferred P6 "other" differences ----------
   for (const { s, b } of deferredOther) if (!s.groupId && !b.groupId) makeGroup([s], [b], 'P6', 'AMT_OTHER', 80);
 
+  for (const s of sellers) if (s.groupId === RESERVED) s.groupId = null;
+  for (const b of buyers) if (b.groupId === RESERVED) b.groupId = null;
+
   // ---------- classify what remains ----------
   const timingStart = addDaysIso(asOf, -params.timingWindowDays);
   const classification: TradeClassification[] = [];
@@ -415,7 +422,7 @@ export function runTrade(records: IcRecord[], companies: CompanyMaster[], params
   }
   const unmatched: TradeOutput['unmatchedBuyers'] = [];
   for (const b of unmatchedBuyers()) {
-    if (b.vendorKind === 'OTHER') continue; // genuine third-party purchase
+    if (b.vendorKind !== 'IC') continue; // not booked in an intercompany vendor ledger: belongs to no pair
     unmatched.push({ rec: b.rec, reasonCode: 'NOT_IN_SELLER_BOOKS', seller: b.vendorCompany });
     makeGroup([], [b], 'U', 'NOT_IN_SELLER_BOOKS', 60);
   }

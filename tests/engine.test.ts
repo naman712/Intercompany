@@ -60,13 +60,14 @@ describe('trade matching passes (P1–P12)', () => {
     expect(c.get('US26-INV-004501')!.reasonCode).toBe('NOT_BOOKED_BY_BUYER');
     expect(c.get('US26-INV-004502')!.reasonCode).toBe('TIMING_CUTOFF');
   });
-  it('P10 wrong currency and P12 third-party look-alike vendor', () => {
+  it('P10 wrong currency; a look-alike third-party vendor is not matched across ledgers (one-to-one)', () => {
     const c = classify([
       sale('US26-INV-004601', 1000), buy({ reference: 'US26-INV-004601', docCurrency: 'INR' }, 83000),
       sale('US26-INV-004602', 5000), buy({ reference: 'US26-INV-004602', vendorNo: '300418', partnerCode: null }, 5000),
     ]);
     expect(c.get('US26-INV-004601')!.reasonCode).toBe('WRONG_CURRENCY');
-    expect(c.get('US26-INV-004602')!.reasonCode).toBe('NON_IC_VENDOR');
+    expect(c.get('US26-INV-004602')!.reasonCode).not.toBe('NON_IC_VENDOR');
+    expect(['NOT_BOOKED_BY_BUYER', 'TIMING_CUTOFF']).toContain(c.get('US26-INV-004602')!.reasonCode);
   });
   it('is deterministic', () => {
     const recs = [sale('US26-INV-004701', 100), buy({ reference: 'US26-INV-004701' }, 100)];

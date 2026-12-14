@@ -255,7 +255,7 @@ export const STATEMENT_CATEGORIES: { key: string; label: string; codes: string[]
   { key: 'PRICE', label: 'Price disputes / short payments', codes: ['AMT_PRICE_DISPUTE', 'SHORT_PAYMENT', 'AMT_ROUNDING', 'AMT_TRANSPOSITION', 'AMT_OTHER', 'SHORT_IN_CONSOLIDATION', 'AMOUNT_DIFF', 'MATCHED_WITHIN_TOLERANCE'] },
   { key: 'PARTNER', label: 'Booked to wrong partner / third-party vendor', codes: ['WRONG_TRADING_PARTNER', 'NON_IC_VENDOR', 'NO_TRADING_PARTNER'] },
   { key: 'CN', label: 'Credit notes not booked', codes: ['CN_NOT_BOOKED'] },
-  { key: 'ERRORS', label: 'Duplicates, wrong currency, other errors', codes: ['DUPLICATE_POSTING', 'WRONG_CURRENCY', 'NOT_BOOKED_BY_BUYER', 'NOT_BOOKED', 'NOT_IN_SELLER_BOOKS', 'UNAPPLIED_CASH', 'OVERPAYMENT', 'SIGN_REVERSED', 'NETTED_POSTING', 'SPLIT_POSTING', 'CONSOLIDATED_POSTING'] },
+  { key: 'ERRORS', label: 'Duplicates, wrong currency, other errors', codes: ['DUPLICATE_POSTING', 'WRONG_CURRENCY', 'NOT_BOOKED_BY_BUYER', 'NOT_BOOKED', 'NOT_IN_SELLER_BOOKS', 'NOT_IN_PAYER_BOOKS', 'UNAPPLIED_CASH', 'OVERPAYMENT', 'SIGN_REVERSED', 'NETTED_POSTING', 'SPLIT_POSTING', 'CONSOLIDATED_POSTING'] },
   { key: 'LOAN', label: 'Loan & interest differences', codes: ['DAY_COUNT_BASIS_DIFFERENCE', 'RATE_RESET_NOT_APPLIED', 'ACCRUAL_MISSING', 'INTEREST_ON_REPAID_PRINCIPAL', 'LOAN_DRAWDOWN_TIMING'] },
   { key: 'FX', label: 'FX translation rounding', codes: ['FX_ROUNDING'] },
 ];
