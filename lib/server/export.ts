@@ -5,6 +5,7 @@ import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { pairDetail } from './pair';
 import { REASON_LABEL, type PairStatement } from '../reco/model';
 import { companyLabel } from '../labels';
+import { classify, gapLabel, type Category } from '../reco/categories';
 
 const fmt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const d = (iso?: string | null) => (iso ? fmtDate(iso) : ''); // same style as the app: Nov 30, 2026
@@ -36,9 +37,14 @@ function statementTable(s: PairStatement): StmtRow[] {
   ];
 }
 
+const CAT_NAME: Record<Category, string> = { PERFECT: 'Perfectly Matched', SUGGESTED: 'Suggested Match', UNMATCHED: 'Not Matched' };
+const CAT_ORDER: Record<Category, number> = { PERFECT: 0, SUGGESTED: 1, UNMATCHED: 2 };
+const CAT_FILL: Record<Category, string> = { PERFECT: 'FFD1FAE5', SUGGESTED: 'FFFEF3C7', UNMATCHED: 'FFFEE2E2' };
+
 export async function exportXlsx(a: string, b: string): Promise<Buffer> {
   const p = await pairDetail(a, b);
   if (!p) throw new Error('No run');
+  const [A, B] = [a, b].sort();
   const wb = new ExcelJS.Workbook();
   wb.creator = 'Meridian IC Reco';
   const money = '#,##0.00;[Red]-#,##0.00';
@@ -67,14 +73,21 @@ export async function exportXlsx(a: string, b: string): Promise<Buffer> {
   const recVals = (r: any) => [r.companyCode, r.dataType, r.docType, r.docNo, r.lineItem, d(r.postingDate), r.reference, r.assignment, r.itemText, r.glAccount, r.docCurrency, shownAmount(r)];
   for (const [name, streams] of [['Trade', ['TRADE']], ['Cash', ['CASH']], ['Loans & interest', ['LOAN', 'INTEREST']], ['Recharges', ['RECHARGE']]] as [string, string[]][]) {
     const sh = wb.addWorksheet(name);
-    sh.addRow(['Group', 'Rule', 'Reason', 'Status', 'Confidence', 'Cardinality', 'Diff DC', 'Diff USD', 'Note', 'Side', ...recCols]).font = { bold: true };
-    for (const g of p.groups.filter((x) => streams.includes(x.stream))) {
+    sh.addRow(['Category', 'Issue', 'Group', 'Rule', 'Reason', 'Status', 'Confidence', 'Cardinality', 'Diff DC', 'Diff USD', 'Note', 'Side', ...recCols]).font = { bold: true };
+    // same categories as the screen, in the same order: Perfectly Matched, then Suggested Matches, then Not Matched
+    const rows = p.groups.filter((x) => streams.includes(x.stream) && x.status !== 'REJECTED')
+      .map((g) => ({ g, cls: classify(g, A, (id) => p.records[id]?.companyCode) }))
+      .sort((x, y) => CAT_ORDER[x.cls.category] - CAT_ORDER[y.cls.category]);
+    for (const { g, cls } of rows) {
+      const issue = cls.category === 'UNMATCHED' ? gapLabel(cls.gap!, A, B) : '';
       for (const it of g.items) {
         const r = p.records[it.recordId];
-        const row = sh.addRow([g.id, g.ruleId, REASON_LABEL[g.reasonCode] ?? g.reasonCode, g.status, g.confidence, g.cardinality, g.differenceDc, g.differenceGc, g.note ?? '', it.side, ...(r ? recVals(r) : [])]);
-        [7, 8, 22].forEach((c) => (row.getCell(c).numFmt = money));
+        const row = sh.addRow([CAT_NAME[cls.category], issue, g.id, g.ruleId, REASON_LABEL[g.reasonCode] ?? g.reasonCode, g.status, g.confidence, g.cardinality, g.differenceDc, g.differenceGc, g.note ?? '', it.side, ...(r ? recVals(r) : [])]);
+        [9, 10, 24].forEach((c) => (row.getCell(c).numFmt = money));
+        row.getCell(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: CAT_FILL[cls.category] } };
       }
     }
+    sh.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: 12 + recCols.length } };
     sh.views = [{ state: 'frozen', ySplit: 1 }];
     sh.columns.forEach((c) => (c.width = 14));
   }
