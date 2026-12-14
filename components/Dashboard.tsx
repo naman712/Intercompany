@@ -225,25 +225,39 @@ function PairSummary({ a, b, stream, view }: { a: string; b: string; stream: str
 }
 
 export function Statement({ stmt }: { stmt: any }) {
+  const remark = (reasons: Record<string, number>) => Object.entries(reasons).filter(([, v]) => Math.abs(v) >= 0.01).map(([k, v]) => `${REASON_LABEL[k] ?? k} ${fmtAmt(v)}`).join(' · ');
+  const th = 'border-b border-slate-200 bg-slate-50 px-3 py-2 text-left text-xs font-medium text-slate-500';
+  const td = 'border-b border-slate-100 px-3 py-2 align-top';
+  let n = 0;
+  const row = (label: React.ReactNode, amount: number, remarks: React.ReactNode, opts: { bold?: boolean; muted?: boolean; tone?: string; indent?: boolean } = {}) => { const no = ++n; return (
+    <tr key={no} className={clsx(opts.bold && 'font-semibold', opts.muted && 'text-slate-400', opts.tone)}>
+      <td className={clsx(td, 'w-14 text-center tabular-nums text-slate-500')}>{no}</td>
+      <td className={clsx(td, opts.indent && 'pl-6')}>{label}</td>
+      <td className={clsx(td, 'whitespace-nowrap text-right tabular-nums')}>{opts.tone ? fmtAmt(amount) : <Amt v={amount} />}</td>
+      <td className={clsx(td, 'text-xs font-normal text-slate-500')}>{remarks}</td>
+    </tr>
+  ); };
+  const unexplained = Math.abs(stmt.unexplained) >= 0.01;
   return (
-    <table className="w-full max-w-3xl text-sm">
-      <tbody>
-        <tr><td className="py-1">Balance per {companyLabel(stmt.companyA)}</td><td className="text-right"><Amt v={stmt.balanceA} /></td></tr>
-        <tr><td className="py-1">Balance per {companyLabel(stmt.companyB)}</td><td className="text-right"><Amt v={stmt.balanceB} /></td></tr>
-        <tr className="border-t border-slate-200 font-semibold"><td className="py-1">Difference (A + B)</td><td className="text-right"><Amt v={stmt.difference} /></td></tr>
-        <tr><td colSpan={2} className="pt-2 text-xs font-medium uppercase tracking-wide text-slate-500">Explained by</td></tr>
-        {stmt.lines.map((l: any) => (
-          <tr key={l.category} className={clsx(Math.abs(l.amountUsd) < 0.005 && 'text-slate-400')}>
-            <td className="py-0.5 pl-4">{l.label}
-              {Object.keys(l.reasons).length > 1 && <span className="ml-2 text-[11px] text-slate-400">{Object.entries(l.reasons).filter(([, v]: any) => Math.abs(v) >= 0.01).map(([k, v]: any) => `${REASON_LABEL[k] ?? k} ${fmtAmt(v)}`).join(' · ')}</span>}
-            </td>
-            <td className="text-right"><Amt v={l.amountUsd} /></td>
-          </tr>
-        ))}
-        <tr className="border-t border-slate-200 font-semibold"><td className="py-1">Total explained</td><td className="text-right"><Amt v={stmt.explained} /></td></tr>
-        <tr className={clsx('font-semibold', Math.abs(stmt.unexplained) >= 0.01 ? 'text-red-600' : 'text-emerald-700')}><td className="py-1">Unexplained difference</td><td className="text-right">{fmtAmt(stmt.unexplained)}</td></tr>
-        {stmt.fxDifferenceLc ? <tr className="text-xs text-slate-500"><td className="pt-1">Memo: FX difference on matched items in local currency (translated at posting-date rates)</td><td className="text-right"><Amt v={stmt.fxDifferenceLc} /></td></tr> : null}
-      </tbody>
-    </table>
+    <div className="overflow-auto rounded-md border border-slate-200">
+      <table className="w-full text-sm">
+        <thead><tr>
+          <th className={clsx(th, 'w-14 text-center')}>Sl No</th>
+          <th className={clsx(th, 'w-[340px]')}>Particulars</th>
+          <th className={clsx(th, 'w-40 text-right')}>Amount in USD</th>
+          <th className={th}>Remarks</th>
+        </tr></thead>
+        <tbody>
+          {row(`Balance per ${companyLabel(stmt.companyA)}`, stmt.balanceA, `Intercompany balance in ${companyLabel(stmt.companyA)}'s books`)}
+          {row(`Balance per ${companyLabel(stmt.companyB)}`, stmt.balanceB, `Intercompany balance in ${companyLabel(stmt.companyB)}'s books`)}
+          {row('Difference (A + B)', stmt.difference, 'Should be zero when both books agree', { bold: true })}
+          <tr><td colSpan={4} className="bg-slate-50 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-slate-500">Explained by</td></tr>
+          {stmt.lines.map((l: any) => row(l.label, l.amountUsd, Object.keys(l.reasons).length > 1 ? remark(l.reasons) : Math.abs(l.amountUsd) < 0.005 ? 'None' : '—', { indent: true, muted: Math.abs(l.amountUsd) < 0.005 }))}
+          {row('Total explained', stmt.explained, 'Sum of the items above', { bold: true })}
+          {row('Unexplained difference', stmt.unexplained, unexplained ? 'Not covered by any item – needs review' : 'Every difference is explained', { bold: true, tone: unexplained ? 'text-red-600' : 'text-emerald-700' })}
+          {stmt.fxDifferenceLc ? row('Memo: FX difference on matched items', stmt.fxDifferenceLc, 'In local currency, translated at posting-date rates; for information only', { muted: false }) : null}
+        </tbody>
+      </table>
+    </div>
   );
 }

@@ -220,6 +220,7 @@ export const REASON_LABEL: Record<string, string> = {
   NOT_BOOKED_BY_BUYER: 'Not booked by buyer',
   NOT_BOOKED: 'Not booked',
   NOT_IN_SELLER_BOOKS: 'Not in seller books',
+  NOT_IN_PAYER_BOOKS: 'Not in payer books',
   CASH_IN_TRANSIT: 'Cash in transit',
   UNAPPLIED_CASH: 'Unapplied cash / on account',
   OVERPAYMENT: 'Overpayment',
