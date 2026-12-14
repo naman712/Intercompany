@@ -1,5 +1,5 @@
 // Excel (one tab per stream) and PDF statement export for a pair.
-import { shownAmount } from '@/lib/format';
+import { fmtDate, shownAmount } from '@/lib/format';
 import ExcelJS from 'exceljs';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { pairDetail } from './pair';
@@ -7,16 +7,33 @@ import { REASON_LABEL, type PairStatement } from '../reco/model';
 import { companyLabel } from '../labels';
 
 const fmt = (n: number) => n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const d = (iso?: string | null) => (iso ? `${iso.slice(8, 10)}-${MONTHS[Number(iso.slice(5, 7)) - 1]}-${iso.slice(0, 4)}` : '');
+const d = (iso?: string | null) => (iso ? fmtDate(iso) : ''); // same style as the app: Nov 30, 2026
 
 function statementRows(s: PairStatement) {
   const rows: [string, number | null][] = [
     [`Balance per ${companyLabel(s.companyA)}`, s.balanceA], [`Balance per ${companyLabel(s.companyB)}`, s.balanceB], ['Difference (A + B)', s.difference], ['Explained by:', null],
-    ...s.lines.map((l) => [`   ${l.label}`, l.amountUsd] as [string, number]),
+    ...s.lines.filter((l) => Math.abs(l.amountUsd) >= 0.005).map((l) => [`   ${l.label}`, l.amountUsd] as [string, number]),
     ['Total explained', s.explained], ['Unexplained difference', s.unexplained],
   ];
   return rows;
+}
+
+/** The statement as shown on screen: Sl No, Particulars, Amount in USD, Remarks (lines with nothing in them left out). */
+type StmtRow = { no: number | null; label: string; amount: number | null; remarks: string; bold?: boolean; section?: boolean; indent?: boolean };
+function statementTable(s: PairStatement): StmtRow[] {
+  const remark = (reasons: Record<string, number>) => Object.entries(reasons).filter(([, v]) => Math.abs(v) >= 0.01).map(([k, v]) => `${REASON_LABEL[k] ?? k} ${fmt(v)}`).join(' · ');
+  const unexplained = Math.abs(s.unexplained) >= 0.01;
+  let n = 0;
+  const r = (label: string, amount: number, remarks: string, o: Partial<StmtRow> = {}): StmtRow => ({ no: ++n, label, amount, remarks, ...o });
+  return [
+    r(`Balance per ${companyLabel(s.companyA)}`, s.balanceA, `Intercompany balance in ${companyLabel(s.companyA)}'s books`),
+    r(`Balance per ${companyLabel(s.companyB)}`, s.balanceB, `Intercompany balance in ${companyLabel(s.companyB)}'s books`),
+    r('Difference (A + B)', s.difference, 'Should be zero when both books agree', { bold: true }),
+    { no: null, label: 'Explained by', amount: null, remarks: '', section: true },
+    ...s.lines.filter((l) => Math.abs(l.amountUsd) >= 0.005).map((l) => r(l.label, l.amountUsd, Object.keys(l.reasons).length > 1 ? remark(l.reasons) : '—', { indent: true })),
+    r('Total explained', s.explained, 'Sum of the items above', { bold: true }),
+    r('Unexplained difference', s.unexplained, unexplained ? 'Not covered by any item – needs review' : 'Every difference is explained', { bold: true }),
+  ];
 }
 
 export async function exportXlsx(a: string, b: string): Promise<Buffer> {
@@ -29,11 +46,22 @@ export async function exportXlsx(a: string, b: string): Promise<Buffer> {
   ws.addRow([`Reconciliation statement ${companyLabel(a)} ↔ ${companyLabel(b)}`]).font = { bold: true, size: 14 };
   ws.addRow([`As of ${d(p.run.asOfDate)} · USD at closing rate`]);
   ws.addRow([]);
-  for (const [l, v] of statementRows(p.statement!)) { const r = ws.addRow([l, v]); r.getCell(2).numFmt = money; if (/Difference|Total|Unexplained/.test(l)) r.font = { bold: true }; }
+  const head = ws.addRow(['Sl No', 'Particulars', 'Amount in USD', 'Remarks']);
+  head.font = { bold: true };
+  head.eachCell((c) => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }; c.border = { bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } } }; });
+  for (const row of statementTable(p.statement!)) {
+    const r = ws.addRow([row.no, row.indent ? `    ${row.label}` : row.label, row.amount, row.remarks]);
+    r.getCell(1).alignment = { horizontal: 'center', vertical: 'top' };
+    r.getCell(2).alignment = { vertical: 'top' };
+    r.getCell(3).numFmt = money; r.getCell(3).alignment = { vertical: 'top' };
+    r.getCell(4).alignment = { wrapText: true, vertical: 'top' };
+    if (row.bold) r.font = { bold: true };
+    if (row.section) { r.font = { bold: true, color: { argb: 'FF64748B' } }; r.getCell(2).value = 'EXPLAINED BY'; }
+  }
   ws.addRow([]);
-  ws.addRow(['By stream', companyLabel(a), companyLabel(b), 'Difference', 'Unexplained']).font = { bold: true };
-  for (const s of p.byStream.filter((x) => x.stream !== 'ALL')) { const r = ws.addRow([s.stream, s.balanceA, s.balanceB, s.difference, s.unexplained]); [2, 3, 4, 5].forEach((c) => (r.getCell(c).numFmt = money)); }
-  ws.getColumn(1).width = 60; [2, 3, 4, 5].forEach((c) => (ws.getColumn(c).width = 18));
+  ws.addRow(['', 'By stream', companyLabel(a), companyLabel(b), 'Difference', 'Unexplained']).font = { bold: true };
+  for (const s of p.byStream.filter((x) => x.stream !== 'ALL')) { const r = ws.addRow(['', s.stream, s.balanceA, s.balanceB, s.difference, s.unexplained]); [3, 4, 5, 6].forEach((c) => (r.getCell(c).numFmt = money)); }
+  ws.getColumn(1).width = 8; ws.getColumn(2).width = 48; ws.getColumn(3).width = 18; ws.getColumn(4).width = 70; [5, 6].forEach((c) => (ws.getColumn(c).width = 18));
 
   const recCols = ['Company', 'Type', 'Doc type', 'Doc no', 'Line', 'Posting date', 'Reference', 'Assignment', 'Text', 'GL', 'Currency', 'Amount DC'];
   const recVals = (r: any) => [r.companyCode, r.dataType, r.docType, r.docNo, r.lineItem, d(r.postingDate), r.reference, r.assignment, r.itemText, r.glAccount, r.docCurrency, shownAmount(r)];
