@@ -115,8 +115,10 @@ function Companies({ d, save }: any) {
       {cs.map((c, i) => (
         <Card key={c.code} title={`${c.code} – ${c.name}`} actions={<Button size="sm" onClick={() => save('company', c, `Company ${c.code} saved`)}>Save</Button>}>
           <div className="grid grid-cols-8 gap-2 text-xs">
-            {[['name', 'Name', 2], ['country', 'Country', 2], ['currency', 'Local currency', 1]].map(([k, l, span]) => (
-              <label key={k as string} className={span === 2 ? 'col-span-2' : ''}>{l}<Input value={c[k as string]} onChange={(e) => set(i, { [k as string]: e.target.value })} className="block w-full" /></label>
+            {/* the same details as Add company; the code and short name identify the company everywhere, so they are shown but not edited */}
+            {[['code', 'Company code', 1, true], ['name', 'Name', 2], ['shortName', 'Short name', 1, true], ['country', 'Country', 1], ['currency', 'Local currency', 1],
+              ['tpCode', 'Trading partner', 1], ['icCustomerNo', 'IC customer no.', 1], ['icVendorNo', 'IC vendor no.', 1]].map(([k, l, span, fixed]) => (
+              <label key={k as string} className={span === 2 ? 'col-span-2' : ''}>{l}<Input value={c[k as string] ?? ''} disabled={!!fixed} onChange={(e) => set(i, { [k as string]: e.target.value })} className="block w-full" /></label>
             ))}
             <label>Fiscal year<Select value={c.fyVariant} onChange={(v) => set(i, { fyVariant: v })} options={FY} className="block w-full" /></label>
           </div>

@@ -47,8 +47,9 @@ export function GlCompare({ defaultA, defaultB, lockA }: { defaultA: string; def
   return (
     <Card title="GL Comparison"
       actions={<div className="flex items-center gap-2 text-sm text-slate-600">
+        <span>Company A</span>
         <Select value={a} onChange={(v) => { setA(v); if (v === b) setB(a); }} options={companies} disabled={lockA} />
-        <span>V/s</span>
+        <span className="ml-2">Company B</span>
         <Select value={b} onChange={(v) => { if (v === a) { if (lockA) return; setA(b); } setB(v); }} options={companies.filter((c) => !lockA || c.value !== a)} />
       </div>}>
       {err ? <div className="text-sm text-red-700">{err}</div> : !data || data.a !== a || data.b !== b ? <Spinner /> : (
