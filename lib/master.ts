@@ -3,7 +3,7 @@ import type { CompanyMaster } from './types';
 // Default master data (Appendix B). Seeded into the database; the engine reads it from the DB at run time.
 export const DEFAULT_COMPANIES: CompanyMaster[] = [
   {
-    code: '1000', name: 'Meridian Global Holdings Inc.', shortName: 'US', country: 'United States', currency: 'USD', fyVariant: 'Calendar (Jan-Dec)',
+    code: '1000', name: 'Meridian Global Holdings Inc.', shortName: 'United States', country: 'United States', currency: 'USD', fyVariant: 'Calendar (Jan-Dec)',
     tpCode: '1000', icCustomerNo: '911000', icVendorNo: '811000',
     patterns: { invoice: 'US\\d{2}-INV-\\d{6}', creditNote: 'US\\d{2}-CRN-\\d{6}', recharge: 'RCH-US-\\d{2}-\\d{5}', loanRefs: ['LN-IN-01', 'LN-SG-01', 'LN-UK-01', 'LN-AU-01'] },
     lookalikeVendors: [{ vendorNo: '300418', name: 'Meridian Global Hldgs' }],
@@ -21,7 +21,7 @@ export const DEFAULT_COMPANIES: CompanyMaster[] = [
     lookalikeVendors: [{ vendorNo: '300355', name: 'Meridian APAC Pte' }],
   },
   {
-    code: '4000', name: 'Meridian Europe Ltd', shortName: 'UK', country: 'United Kingdom', currency: 'GBP', fyVariant: 'Calendar (Jan-Dec)',
+    code: '4000', name: 'Meridian Europe Ltd', shortName: 'United Kingdom', country: 'United Kingdom', currency: 'GBP', fyVariant: 'Calendar (Jan-Dec)',
     tpCode: '4000', icCustomerNo: '914000', icVendorNo: '814000',
     patterns: { invoice: 'UKI\\d{8}', creditNote: 'UKC\\d{8}', recharge: 'UKR\\d{7}', loanRefs: ['GRP-FAC-GBP-02'] },
     lookalikeVendors: [{ vendorNo: '300781', name: 'Meridian Europe Limited' }],

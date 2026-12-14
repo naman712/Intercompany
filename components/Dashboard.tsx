@@ -120,7 +120,7 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
       )}
 
       <div className="grid grid-cols-5 gap-4">
-        <Card className="col-span-3" title={<span>Intercompany matrix <span className="font-normal text-slate-500">· rows = reporting (receivable) company</span></span>}
+        <Card className="col-span-3 min-w-0" title={<span>Intercompany Matrix <span className="font-normal text-slate-500">· rows = reporting (receivable) company</span></span>}
           actions={<div className="flex rounded-md border border-slate-200 text-xs">
             {[['BS', 'Balances'], ['PL', 'P&L view']].map(([k, l]) => <button key={k} onClick={() => setQ({ mode: k })} className={clsx('px-2.5 py-1', mode === k ? 'bg-navy-700 text-white' : 'text-slate-600')}>{l}</button>)}
           </div>}>
@@ -159,12 +159,14 @@ function Matrix({ data, a, b, mode, onPick }: { data: Data; a: string; b: string
   const colour = { green: 'bg-emerald-50 ring-emerald-200 hover:bg-emerald-100', amber: 'bg-amber-50 ring-amber-200 hover:bg-amber-100', red: 'bg-red-50 ring-red-200 hover:bg-red-100', grey: 'bg-slate-50 ring-slate-200 hover:bg-slate-100' } as Record<string, string>;
   return (
     <div className="relative" ref={box}>
-      <table className="w-full table-fixed border-separate border-spacing-1.5">
-        <thead><tr><th className="w-28" />{codes.map((c) => <th key={c} className={clsx('text-xs font-semibold', (c === a || c === b) ? 'text-navy-800' : 'text-slate-500')}>{companyLabel(c)}</th>)}</tr></thead>
+      {/* each company column keeps a readable width; with more companies the matrix scrolls (row and column names stay in view) */}
+      <div className="max-h-[560px] overflow-auto" onScroll={() => setHover(null)}>
+      <table className="w-full table-fixed border-separate border-spacing-1.5" style={{ minWidth: 112 + codes.length * 124 }}>
+        <thead><tr><th className="sticky left-0 top-0 z-20 w-28 bg-[#fafaf9] shadow-[0_0_0_6px_#fafaf9]" />{codes.map((c) => <th key={c} className={clsx('sticky top-0 z-10 bg-[#fafaf9] py-1 text-xs font-semibold shadow-[0_6px_0_#fafaf9,0_-6px_0_#fafaf9]', (c === a || c === b) ? 'text-navy-800' : 'text-slate-500')}>{companyLabel(c)}</th>)}</tr></thead>
         <tbody>
           {data.matrix.map((row: any[], i: number) => (
             <tr key={codes[i]}>
-              <td className={clsx('text-right text-xs font-semibold', (codes[i] === a || codes[i] === b) ? 'text-navy-800' : 'text-slate-500')}>{companyLabel(codes[i])}</td>
+              <td className={clsx('sticky left-0 z-10 bg-[#fafaf9] pr-1 text-right text-xs font-semibold shadow-[6px_0_0_#fafaf9,-6px_0_0_#fafaf9]', (codes[i] === a || codes[i] === b) ? 'text-navy-800' : 'text-slate-500')}>{companyLabel(codes[i])}</td>
               {row.map((cell: any) => {
                 if (cell.diagonal) return <td key={cell.col} className="h-20 rounded-md bg-slate-100" />;
                 if (cell.outOfScope) return <td key={cell.col} className="h-20 rounded-md bg-slate-50" />;
@@ -186,6 +188,7 @@ function Matrix({ data, a, b, mode, onPick }: { data: Data; a: string; b: string
           ))}
         </tbody>
       </table>
+      </div>
       {hover && !hover.missing && (
         <div style={pos} className="pointer-events-none absolute z-20 w-72 rounded-md border border-slate-200 bg-white p-3 text-xs shadow-lg">
           <div className="mb-1 font-semibold text-navy-800">{companyLabel(hover.row)} ↔ {companyLabel(hover.col)}</div>

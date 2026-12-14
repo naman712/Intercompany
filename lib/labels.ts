@@ -3,10 +3,10 @@
 // added in Settings) on the server and, through the app shell, in the browser.
 export type CompanyLabel = { code: string; short: string; currency: string };
 export const COMPANIES: CompanyLabel[] = [
-  { code: '1000', short: 'US', currency: 'USD' },
+  { code: '1000', short: 'United States', currency: 'USD' },
   { code: '2000', short: 'India', currency: 'INR' },
   { code: '3000', short: 'Singapore', currency: 'SGD' },
-  { code: '4000', short: 'UK', currency: 'GBP' },
+  { code: '4000', short: 'United Kingdom', currency: 'GBP' },
   { code: '5000', short: 'Australia', currency: 'AUD' },
 ];
 export function setCompanies(list: CompanyLabel[]) {

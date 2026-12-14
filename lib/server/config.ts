@@ -8,7 +8,7 @@ import { setCompanies } from '../labels';
 /** A company added in Settings → Company master. Kept in the shared store so every server instance has it. */
 export interface AddedCompany { code: string; name: string; shortName: string; country: string; currency: string; fyVariant: string; tpCode: string; icCustomerNo: string; icVendorNo: string }
 
-const SHORT: Record<string, string> = { '1000': 'US', '2000': 'India', '3000': 'Singapore', '4000': 'UK', '5000': 'Australia' };
+const SHORT: Record<string, string> = { '1000': 'United States', '2000': 'India', '3000': 'Singapore', '4000': 'United Kingdom', '5000': 'Australia' };
 
 export async function addedCompanies(): Promise<AddedCompany[]> {
   const { chatStore } = await import('./chatStore'); // late import: chatStore reads settings from this module
