@@ -120,7 +120,7 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
       )}
 
       <div className="grid grid-cols-5 gap-4">
-        <Card className="col-span-3 min-w-0" title={<span>Intercompany Matrix <span className="font-normal text-slate-500">· rows = reporting (receivable) company</span></span>}
+        <Card className="col-span-3 min-w-0" title="Intercompany Matrix"
           actions={<div className="flex rounded-md border border-slate-200 text-xs">
             {[['BS', 'Balances'], ['PL', 'P&L view']].map(([k, l]) => <button key={k} onClick={() => setQ({ mode: k })} className={clsx('px-2.5 py-1', mode === k ? 'bg-navy-700 text-white' : 'text-slate-600')}>{l}</button>)}
           </div>}>

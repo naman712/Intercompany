@@ -155,7 +155,6 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
         </div>
       </div>
       {user.role === 'SPECIALIST' && user.companyCode !== A && user.companyCode !== B && <Alert severity="info">This pair does not include your company – view only.</Alert>}
-      {user.role === 'CONTROLLER' && <Alert severity="info">You are overseeing this pair. The two companies’ specialists agree and post the fixes; you can accept or reject suggested matches and send reminders from any item.</Alert>}
 
       <div className="grid grid-cols-4 gap-3">
         {([
