@@ -435,7 +435,8 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
               const recs = g.items.map((it: any) => data.records[it.recordId]).filter(Boolean);
               const left = recs.filter((r: any) => r.companyCode === a), right = recs.filter((r: any) => r.companyCode === b);
               const c = chat.get(g.id);
-              const diff = g.differenceGc ?? 0;
+              // net of the two sides as shown (debit +, credit −): positive = more debit, negative = more credit, 0 when they agree
+              const diff = Math.round(recs.reduce((t: number, r: any) => t + shownAmount({ dataType: r.dataType, amountDc: r.amountGc ?? r.amountDc }), 0) * 100) / 100;
               const side = (rs: any[]) => [
                 <td key="doc" className={TD}>{rs.length ? rs.map((r: any) => <div key={r.id} className="whitespace-nowrap font-medium text-slate-800">{docName(r)} {r.docNo}</div>) : <span className="text-slate-400">—</span>}</td>,
                 <td key="date" className={clsx(TD, 'whitespace-nowrap text-slate-700')}>{rs.map((r: any) => <div key={r.id}>{fmtDate(r.postingDate)}</div>)}</td>,
@@ -466,7 +467,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
                     </div>
                   </td>
                   {side(right)}
-                  <td className={clsx(TD, 'whitespace-nowrap text-right tabular-nums', diff <= -0.005 ? 'text-red-600' : 'text-slate-800')}>{diff <= -0.005 ? `(${fmtAmt(-diff)})` : fmtAmt(Math.abs(diff) < 0.005 ? 0 : diff)}</td>
+                  <td className={clsx(TD, 'whitespace-nowrap text-right tabular-nums text-slate-800')} title={Math.abs(diff) < 0.005 ? 'Both sides agree' : diff > 0 ? 'More debit than credit' : 'More credit than debit'}>{fmtAmt(Math.abs(diff) < 0.005 ? 0 : diff)}</td>
                 </tr>
               );
             })}
