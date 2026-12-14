@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import clsx from 'clsx';
@@ -59,6 +60,7 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
   const [chatErr, setChatErr] = useState('');
   const chatVersion = useRef('');
   const resultsKey = useRef('');
+  const [toolsEl, setToolsEl] = useState<HTMLDivElement | null>(null);
   const load = useCallback(async () => {
     try {
       // the conversations come from a separate store: if they fail, the matches still show
@@ -181,6 +183,8 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
       {chatErr && <Alert severity="warning">Messages and reminders are unavailable right now: {chatErr}</Alert>}
 
       <Card>
+        <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
         <Tabs<Tab> value={tab} onChange={setTab} tabs={[
           { key: 'perfect', label: <span>Perfectly Matched <Badge color="green">{counts.PERFECT}</Badge></span> },
           { key: 'suggested', label: <span>Suggested Matches <Badge color="amber">{counts.SUGGESTED}</Badge></span> },
@@ -188,13 +192,17 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
           { key: 'journals', label: <span>Manual Entries <Badge color="navy">{jes.length}</Badge></span> },
           { key: 'openitems', label: 'Open AR / AP' },
         ]} />
+        </div>
+        {/* the list's Filters and search sit here, to the right of the tabs */}
+        <div ref={setToolsEl} className="flex shrink-0 items-center gap-2" />
+        </div>
         <div className="mt-3">
           {TAB_CAT[tab] && (
             <GroupList
               key={tab} cat={TAB_CAT[tab]} items={items.filter((it) => it.cls.category === TAB_CAT[tab] && inStream(it.g))}
               data={data} a={A} b={B} user={user} canAct={canAct} counts={counts} threads={threads} onThreadsChange={loadThreads}
               stream={stream} setStream={setStream} gap={gap} setGap={setGap} reason={reason} setReason={setReason} age={age} setAge={setAge} q={q} setQ={setQ}
-              onChange={load} onToast={(m) => { setToast(m); load(); }} focus={focus} onFocused={() => setFocus(null)}
+              onChange={load} onToast={(m) => { setToast(m); load(); }} focus={focus} onFocused={() => setFocus(null)} toolsEl={toolsEl}
             />
           )}
           {tab === 'journals' && <JournalList entries={jes} records={data.records} user={user} onChange={(m) => { setToast(m); load(); }} />}
@@ -208,8 +216,8 @@ export default function PairDetail({ a, b, user }: { a: string; b: string; user:
 // company:data type:document number – document numbers repeat across companies, so all three are needed
 const SINK_LAST_DOCS = new Set(['1000:SALES:0090012036', '2000:PURCHASE:1900023001']);
 
-function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onThreadsChange, stream, setStream, gap, setGap, reason, setReason, age, setAge, q, setQ, onChange, onToast, focus, onFocused }: {
-  focus?: string | null; onFocused?: () => void;
+function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onThreadsChange, stream, setStream, gap, setGap, reason, setReason, age, setAge, q, setQ, onChange, onToast, focus, onFocused, toolsEl }: {
+  focus?: string | null; onFocused?: () => void; toolsEl?: HTMLElement | null;
   cat: Category; items: { g: any; cls: Classified; age: number }[]; data: any; a: string; b: string; user: HeaderUser & { id: string }; canAct: boolean; counts: Record<string, number>;
   threads: Thread[]; onThreadsChange: () => void;
   stream: string; setStream: (v: string) => void; gap: Gap | 'ALL'; setGap: (v: Gap | 'ALL') => void; reason: string; setReason: (v: string) => void;
@@ -361,12 +369,19 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
 
   return (
     <div>
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Button size="sm" variant={showFilters || activeFilters ? 'secondary' : 'ghost'} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
-          <FunnelSimpleIcon size={14} /> Filters{activeFilters ? ` (${activeFilters})` : ''}
-        </Button>
-        <div className="w-72"><Input value={q} onChange={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search document or reference" className="w-full" /></div>
-        {selectable && selected.length > 0 && <>
+      {(() => {
+        const tools = (
+          <>
+            <Button size="sm" variant={showFilters || activeFilters ? 'secondary' : 'ghost'} onClick={() => setShowFilters((v) => !v)} aria-expanded={showFilters}>
+              <FunnelSimpleIcon size={14} /> Filters{activeFilters ? ` (${activeFilters})` : ''}
+            </Button>
+            <div className="w-48"><Input value={q} onChange={(e) => setQ((e.target as HTMLInputElement).value)} placeholder="Search document or reference" className="w-full" /></div>
+          </>
+        );
+        return toolsEl ? createPortal(tools, toolsEl) : <div className="mb-3 flex items-center justify-end gap-2">{tools}</div>;
+      })()}
+      {selectable && selected.length > 0 && <div className="mb-3 flex flex-wrap items-center gap-2">
+        {<>
           <span className="ml-2 text-xs text-slate-500">Selected: {selA.length} × {a} ({fmtAmt(mm.totalA)}) · {selB.length} × {b} ({fmtAmt(mm.totalB)})</span>
           {selA.length > 0 && selB.length > 0 && (mm.ok
             ? <span className="text-xs font-medium text-emerald-700">amounts agree</span>
@@ -374,8 +389,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
           <Button size="sm" disabled={busy || !mm.ok} title={mm.ok ? undefined : mm.reason} onClick={() => act(() => api('/api/matches', { method: 'POST', json: { a, b, stream: data.records[selected[0]] ? (items.find((it) => it.g.items.some((i: any) => i.recordId === selected[0]))?.g.stream ?? 'TRADE') : 'TRADE', recordIds: selected, reasonCode: 'MATCHED_EXACT' } }), 'Manual match saved')}>Match selected</Button>
           <Button size="sm" variant="ghost" onClick={() => setSel(new Set())}>Clear</Button>
         </>}
-        <span className="ml-auto text-xs text-slate-500">{shown.length} item{shown.length === 1 ? '' : 's'}</span>
-      </div>
+      </div>}
       {showFilters && (
         <div className="mb-3 flex flex-col gap-3 rounded border border-slate-200 bg-slate-50 p-3">
           <div className="flex flex-wrap items-center gap-2">
@@ -474,7 +488,7 @@ function GroupList({ cat, items, data, a, b, user, canAct, counts, threads, onTh
           </tbody>
         </Table>
       )}
-      {shown.length > 400 && <div className="mt-1 text-xs text-slate-500">Showing the first 400 of {shown.length} – narrow the filters or export to Excel.</div>}
+      {shown.length > 0 && <div className="mt-2 text-right text-xs text-slate-500">{shown.length > 400 ? `Showing the first 400 of ${shown.length} – narrow the filters or export to Excel.` : `${shown.length} item${shown.length === 1 ? '' : 's'}`}</div>}
       <Dialog open={!!bulk} onClose={() => setBulk(null)} fullWidth maxWidth="sm">
         <DialogTitle onClose={() => setBulk(null)}>
           {bulk === 'ACCEPT' ? `Accept ${plural(picked.length, 'match')}?` : bulk === 'UNMATCH' ? `${cat === 'SUGGESTED' ? 'Reject' : 'Unmatch'} ${plural(unmatchable.length, 'item')}?` : `Send a reminder on ${plural(picked.length, 'item')}`}
