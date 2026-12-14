@@ -7,7 +7,7 @@ import { Amt, Button, Card, Kpi, Select, Spinner, api } from './ui';
 import { AgeChart, ReasonChart } from './charts';
 import { COMPANIES, companyLabel } from '@/lib/labels';
 import { REASON_LABEL } from '@/lib/reco/model';
-import { fmtAmt, fmtDate, fmtDateTime } from '@/lib/format';
+import { fmtAmt, fmtDate } from '@/lib/format';
 import type { HeaderUser } from './AppShell';
 import { DateInput } from './DateInput';
 
@@ -103,7 +103,6 @@ export default function Dashboard({ user }: { user: HeaderUser & { id: string } 
           <Select value={stream} onChange={(v) => setQ({ stream: v })} options={STREAMS} />
         </label>
         <div className="ml-auto flex items-center gap-3">
-          {data.run && <span className="text-xs text-slate-500">Last run {fmtDateTime(data.run.finishedAt)} · as of {fmtDate(data.run.asOfDate)} · {data.run.durationMs} ms</span>}
           {pairSelected && <Link href={`/pair/${a}/${b}`}><Button variant="secondary">Reconcile {a} ↔ {b}</Button></Link>}
           {user.role === 'CONTROLLER' && <Button onClick={run} disabled={running}>{running ? 'Running…' : asOf && data.run && asOf !== data.run.asOfDate ? `Run as of ${fmtDate(asOf)}` : 'Run reconciliation'}</Button>}
         </div>
